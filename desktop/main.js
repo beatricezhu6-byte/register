@@ -364,11 +364,15 @@ function validateConfig(config, mode = 'full') {
     issues.push(`${(SMS_PROVIDER_LABELS[getActiveSmsProviderType(config)] || '接码')} API Key 为空`);
   }
   if (isEmailMode) {
-    // 纯邮箱注册：强依赖 Outlook 池，不依赖 HeroSMS/邮箱接口
-    if (mailProvider !== 'outlook') {
-      issues.push('纯邮箱注册需要邮箱服务为 outlook（真实邮箱池），请在设置页切换');
-    } else {
+    // 纯邮箱注册：Outlook 池或 opcinbox 域名邮箱库存（均为消耗制），不依赖 HeroSMS
+    if (mailProvider !== 'outlook' && mailProvider !== 'opcinbox') {
+      issues.push('纯邮箱注册需要邮箱服务为 outlook 或 opcinbox（域名邮箱库存），请在设置页切换');
+    } else if (mailProvider === 'outlook') {
       issues.push(...collectOutlookPoolIssues(config));
+    } else {
+      if (!config.mailBaseUrl) issues.push('邮箱接口地址为空');
+      if (!config.mailAdminEmail || !config.mailAdminPassword) issues.push('opcinbox 需要配置管理员邮箱和管理员密码');
+      if (!config.mailDomain && (!Array.isArray(config.mailDomains) || config.mailDomains.length === 0)) issues.push('邮箱域名为空');
     }
   } else if (isPhoneOnlyMode) {
     // 仅手机号模式：注册后直接用手机号拿 Token，不绑定邮箱，故不检查邮箱池/接口/域名
@@ -378,7 +382,7 @@ function validateConfig(config, mode = 'full') {
   } else {
     if (!config.mailBaseUrl) issues.push('邮箱接口地址为空');
     if (!config.mailDomain && (!Array.isArray(config.mailDomains) || config.mailDomains.length === 0)) issues.push('邮箱域名为空');
-    if (['cloudflare-worker', 'cloud-mail'].includes(mailProvider) && !config.mailAdminToken && !config.mailAdminPassword) {
+    if (['cloudflare-worker', 'cloud-mail', 'opcinbox'].includes(mailProvider) && !config.mailAdminToken && !config.mailAdminPassword) {
       issues.push('邮箱接口 Token/管理员密码为空');
     }
   }

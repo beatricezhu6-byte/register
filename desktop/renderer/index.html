@@ -62,7 +62,7 @@
                 <select id="runMode">
                   <option value="full">完整流程（手机号注册 + 绑定邮箱 + Token）</option>
                   <option value="phone">仅手机号获取 Token（不绑定邮箱）</option>
-                  <option value="email">邮箱注册（Outlook 池）</option>
+                  <option value="email">邮箱注册（域名邮箱库存）</option>
                   <option value="phase2">阶段2 绑定邮箱</option>
                   <option value="phase3">阶段3 获取 Token</option>
                   <option value="phase8">Phase8 批量补 Token</option>
@@ -126,6 +126,7 @@
                 <select name="mailProvider" id="mailProviderSelect">
                   <option value="cloudflare-worker">cloudflare-worker</option>
                   <option value="cloud-mail">cloud-mail</option>
+                  <option value="opcinbox">opcinbox（邮箱库存后台）</option>
                   <option value="outlook">outlook（真实邮箱池）</option>
                   <option value="legacy">legacy</option>
                   <option value="auto">auto</option>
@@ -133,6 +134,8 @@
               </label>
               <label>接口地址<input name="mailBaseUrl" placeholder="https://...workers.dev" /></label>
               <label>Admin Token<input name="mailAdminToken" type="password" autocomplete="off" /></label>
+              <label>管理员邮箱<input name="mailAdminEmail" placeholder="admin@example.com" autocomplete="off" /></label>
+              <label>管理员密码<input name="mailAdminPassword" type="password" autocomplete="off" /></label>
               <label>邮箱域名<input name="mailDomain" placeholder="example.com" /></label>
               <p class="soft-note" id="outlookModeHint" style="display:none;margin:0;">已选择 Outlook 模式：邮箱从「Outlook 邮箱池」自动分配（消耗制），无需填写接口地址与域名。</p>
             </div>
@@ -383,13 +386,6 @@
     </div>
   </div>
 
-
   <script src="app.js"></script>
 </body>
 </html>
-
-
-
-
-
-

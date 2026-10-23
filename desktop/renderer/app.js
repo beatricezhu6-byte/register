@@ -800,7 +800,6 @@ function closeOutlookMailsModal() {
   currentMailIndex = -1;
 }
 
-
 async function copyOutlookCard() {
   if (!currentOutlookDetail) return;
   const d = currentOutlookDetail;
@@ -1043,7 +1042,6 @@ function bindEvents() {
     if (!item) return;
     selectMail(Number(item.dataset.index));
   });
-
 
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;

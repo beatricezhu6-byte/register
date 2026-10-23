@@ -1845,7 +1845,7 @@ class BrowserService {
      * 导航到 OAuth 授权页面
      */
     async navigateToOAuth(authUrl) {
-        console.log('[Browser] 导航到 OAuth URL...');
+        console.log('[Browser] 导航到目标页面...');
         let lastError = null;
         for (let attempt = 1; attempt <= 2; attempt++) {
             try {
@@ -1879,6 +1879,47 @@ class BrowserService {
     }
 
     /**
+     * 打开注册入口：使浏览器窗口落点即注册表单页（create-account）
+     * 原理（实测）：auth.openai.com/create-account 不能裸开——裸开只渲染「你的会话已结束」；
+     * 必须先访一次 oauth/authorize 让服务端建立 OAuth 交易（写会话 cookie），
+     * 再直跳 create-account 才会渲染「创建账户」注册表单。
+     * 第一跳瞬间经过登录页不停留；若交易没建上（未见邮箱输入框），
+     * 回退停在 authorize 登录页，由 oauthLoginAndAuthorize 的「请注册」入口点击进入。
+     */
+    async openRegistrationEntry(authorizeUrl, createAccountUrl) {
+        console.log('[Browser] 建立 OAuth 交易（经过登录页，不停留）...');
+        await this.page.goto(authorizeUrl, {
+            waitUntil: 'domcontentloaded',
+            timeout: 60000,
+        });
+        await this.waitForCloudflare(30000);
+        await SLEEP(2500);
+
+        console.log('[Browser] 直跳注册页 create-account...');
+        await this.page.goto(createAccountUrl, {
+            waitUntil: 'domcontentloaded',
+            timeout: 60000,
+        });
+        await this.waitForCloudflare(30000);
+        await SLEEP(4000);
+
+        const hasForm = await this.page.evaluate(() =>
+            !!document.querySelector('input[type="email"], input[name="email"]')
+        ).catch(() => false);
+        if (!hasForm) {
+            console.log('[Browser] 注册表单未渲染（交易可能未建立），回退停留在登录页，走「请注册」入口...');
+            await this.page.goto(authorizeUrl, {
+                waitUntil: 'domcontentloaded',
+                timeout: 60000,
+            }).catch(() => {});
+            await this.waitForCloudflare(30000).catch(() => {});
+            await SLEEP(5000);
+            return;
+        }
+        console.log('[Browser] 注册页（创建账户）已加载');
+    }
+
+    /**
      * OAuth 登录 + 授权完整流程（循环检测页面状态）
      * @param {object} opts
      * @param {'phone'|'email'} [opts.loginMethod] - 登录方式（默认 phone）
@@ -1887,6 +1928,9 @@ class BrowserService {
      * @param {string} opts.email - 邮箱
      * @param {string} opts.password - 密码
      * @param {string} opts.redirectUri - OAuth 回调 URI
+     * @param {boolean} [opts.isNewEmailRegistration] - 纯邮箱注册流开关：开启后，被重定向到
+     *   登录密码页（/log-in/password）即判定该邮箱已注册过账号，立即上抛更换邮箱
+     * @param {string} [opts.authorizeUrl] - 补跳授权页 URL（注册完落出认证域时使用，须为无 prompt=login 的授权 URL）
      * @param {function} opts.onSmsNeeded - SMS 验证码回调
      * @param {function} opts.onEmailCodeNeeded - 邮箱验证码回调
      * @returns {string} 回调 URL；当 stopAfterEmailBound=true 时，返回 'EMAIL_BOUND'
@@ -1905,12 +1949,16 @@ class BrowserService {
             preferEmailOtp = false,
             useOneTimeCodeLogin = false,
             stopAfterEmailBound = false,
+            isNewEmailRegistration = false,
+            authorizeUrl = '',
         } = opts;
         const resolvedPhoneCountry = this.getPhoneCountry(phoneCountry);
         const shouldPreferEmailOtp = !!(preferEmailOtp || useOneTimeCodeLogin);
         const redirectBase = new URL(redirectUri);
         let lastHandledUrl = '';
         let emailBound = false;
+        let signupEntryClicked = false;   // 注册入口只点一次，防止登录页/注册页来回弹跳
+        let authorizeFallbackDone = false; // 补跳授权页只执行一次
 
         // 监听 request 事件，捕获 localhost 回调 URL
         let capturedCallbackUrl = null;
@@ -1977,6 +2025,19 @@ class BrowserService {
                 if (capturedCallbackUrl) return capturedCallbackUrl;
             }
 
+            // 0.3 纯邮箱注册流撞上「登录密码页」（/log-in/password）＝ create-account 输完邮箱
+            //     被重定向来要密码——该邮箱早已注册过 OpenAI 账号（域名邮箱库存里混着的烧毁号，
+            //     见 2026-10-23 实跑：stevenw173 未标记 sold 被再次分配）。必须立即上抛标记无效，
+            //     不能拿随机生成的密码反复试错空转（那会在密码错误页死循环到超时）。
+            //     仅对纯邮箱注册流生效：手机注册+邮箱密码登录的合法流程也会走该页且密码是正确的。
+            if (loginMethod === 'email' && isNewEmailRegistration && /\/log-in\/password/.test(url)) {
+                console.log(`[OAuth] Round ${round}: 注册流被重定向到登录密码页，该邮箱已注册过账号，标记无效换号`);
+                await this.screenshot('email-already-registered.png').catch(() => {});
+                const burnedError = new Error('该邮箱已注册过 OpenAI 账号（注册流被重定向到登录密码页），需更换邮箱');
+                burnedError.code = 'EMAIL_ALREADY_IN_USE';
+                throw burnedError;
+            }
+
             // 0. 错误页面检测（「糟糕，出错了！」/ 「重试」）— URL 可能不变，需优先检测
             // 0a. 邮箱已被其他账号关联（email_already_in_use）：点「重试」只会回到验证码页、
             //     用同一个旧验证码反复提交形成死循环。必须立即上抛，由 phase2 标记该邮箱无效并换号。
@@ -2004,8 +2065,12 @@ class BrowserService {
                 }
             }
 
+            // 注意：不能只看文字含「验证码」——登录页/密码页也有「使用一次性验证码登录」按钮，
+            // 曾因此误判进「验证码错误→重发」死循环。加两条排除：有密码输入框的一律不是验证码页；
+            // URL 是 log-in/password 的已由上面的 0.3 优先上抛。
             const isEmailVerificationPage = url.includes('email-verification') || url.includes('verify-email')
                 || (loginMethod === 'email'
+                    && !pageInfo.inputs.some(i => i.type === 'password')
                     && (/code|verification|验证码|收件箱|查看您的邮箱|check your email/i.test(pageInfo.text))
                     && pageInfo.inputs.some(i => i.name !== 'phoneNumberInput' && i.id !== 'mobile-auth-phone' && (i.type === 'text' || i.type === 'tel' || i.type === 'number')));
             const hasWrongEmailCode = isEmailVerificationPage
@@ -2037,6 +2102,58 @@ class BrowserService {
                 const wrongPathErr = new Error('OAuth 流程走错路径，进入了第三方登录页');
                 wrongPathErr.code = 'OAUTH_WRONG_PATH';
                 throw wrongPathErr;
+            }
+
+            // 0.6 注册完成但离开了认证域：create-account 直开时若 OAuth 参数未被服务端保留，
+            //     注册流水走完会落到 chatgpt.com 等站外页面，永远等不到 localhost 回调。
+            //     此时用已建立的会话补跳一次授权页（无 prompt=login），直通 consent 收尾。
+            if (!authorizeFallbackDone && !capturedCallbackUrl && authorizeUrl
+                && url && !url.includes('auth.openai.com') && !url.includes('localhost')
+                && !url.includes('chrome-error') && !url.startsWith('about:')) {
+                authorizeFallbackDone = true;
+                console.log(`[OAuth] 注册流程已离开认证域（${url.substring(0, 70)}），补跳授权页以换取回调...`);
+                await this.screenshot('oauth-authorize-fallback.png').catch(() => {});
+                try {
+                    await this.page.goto(authorizeUrl, { waitUntil: 'domcontentloaded', timeout: 60000 });
+                } catch (navErr) {
+                    console.warn(`[OAuth] 补跳授权页失败: ${navErr.message}`);
+                }
+                await this.waitForCloudflare(30000);
+                await SLEEP(5000);
+                lastHandledUrl = '';
+                continue;
+            }
+
+            // 0.5 登录页直通注册流：新邮箱无需先走「登录尝试」，检测「还没有账户？请注册」入口直接点
+            //    （已在注册页上不触发，避免误点页面自身的「创建账户」字样；整个流程只点一次）
+            if (loginMethod === 'email' && !signupEntryClicked && !url.includes('create-account')) {
+                const signupEntry = await this.page.evaluate(() => {
+                    const nodes = document.querySelectorAll('a, button, [role="button"], [role="link"], div, span, p');
+                    for (const node of nodes) {
+                        // div/span/p 只认叶子节点：容器节点会拎着一整段 Footer 文本
+                        // （如「继续/还没有账户？请注册/或/使用一次性验证码登录」仅 26 字符）通过长度检查，
+                        // 点到毫无反应的容器上，白跑一轮（2026-10-23 实跑踩中）
+                        if (['DIV', 'SPAN', 'P'].includes(node.tagName) && node.children.length > 0) continue;
+                        const text = (node.innerText || node.textContent || '').trim();
+                        if (!text || text.length > 20) continue;
+                        if (/还没有账户|还没有账号|请注册|去注册|创建账户|创建账号|sign\s*up|create account/i.test(text)) {
+                            ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(type => {
+                                node.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window }));
+                            });
+                            return text;
+                        }
+                    }
+                    return null;
+                });
+                if (signupEntry) {
+                    signupEntryClicked = true;
+                    console.log(`[OAuth] 检测到注册入口「${signupEntry}」，直接进入注册流...`);
+                    await SLEEP(3000);
+                    await this.waitForCloudflare(30000);
+                    await SLEEP(2000);
+                    lastHandledUrl = '';
+                    continue;
+                }
             }
 
             // 1. 登录/注册选择页 - 根据配置选择登录方式
@@ -2111,6 +2228,15 @@ class BrowserService {
             const hasPhoneForm = pageInfo.inputs.some(i => i.name === 'phoneNumberInput' || i.type === 'tel');
 
             if (hasPhoneForm) {
+                // 纯邮箱模式没有手机号可用：撞上 add-phone 风控墙时干净失败换号，
+                // 而不是在下面 phone.replace 处抛 TypeError 崩溃
+                if (!phone) {
+                    console.log('[OAuth] 纯邮箱模式下遇到手机号输入页（add-phone 风控墙），本轮失败');
+                    await this.screenshot('pure-email-phone-wall.png').catch(() => {});
+                    const phoneWallError = new Error('纯邮箱注册遇到手机验证页（add-phone 风控），本轮失败');
+                    phoneWallError.code = 'PURE_EMAIL_PHONE_REQUIRED';
+                    throw phoneWallError;
+                }
                 console.log('[OAuth] 检测到手机号输入页...');
 
                 // 尝试选国家（方法1: select，方法2: 按钮）

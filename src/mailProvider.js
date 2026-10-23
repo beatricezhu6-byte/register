@@ -454,6 +454,9 @@ class MailProvider {
         if (this.provider === 'outlook') {
             return await this._createAddressOutlook();
         }
+        if (this.provider === 'opcinbox') {
+            return await this._createAddressOpc(name);
+        }
 
         // auto mode: 优先 legacy，不兼容时自动切换 cloud-mail
         try {
@@ -501,30 +504,46 @@ class MailProvider {
      * Outlook 绑定成功确认（仅 outlook provider 生效）
      */
     confirmOutlookBound(phone = null) {
-        if (this.provider !== 'outlook' || !this.address) return;
-        this.outlookPool.markUsed(this.address, phone);
+        if (!this.address) return;
+        if (this.provider === 'outlook') {
+            this.outlookPool.markUsed(this.address, phone);
+            return;
+        }
+        if (this.provider === 'opcinbox') {
+            // 邮箱绑定成功：库存账号标记已售，后续不再分配给其他任务
+            this.markOpcSold(this.address).catch((err) => {
+                console.warn(`[Mail][opcinbox] 标记已售失败: ${err.message}`);
+            });
+        }
     }
 
-    /**
-     * Outlook 分配回滚（仅 outlook provider 生效）
-     */
     rollbackOutlookAllocation() {
-        if (this.provider !== 'outlook' || !this.address) return;
-        this.outlookPool.markAvailable(this.address);
+        if (this.provider === 'outlook' && this.address) {
+            this.outlookPool.markAvailable(this.address);
+        }
+        // opcinbox：不标记即等于归还库存（sold_at 保持为空，后续还可再分配）
     }
 
-    /**
-     * Outlook 邮箱标记无效（仅 outlook provider 生效）
-     * 用于邮箱验证码已通过但后续流程失败的场景：该邮箱的账号可能已创建，不得回池复用
-     */
     markOutlookInvalid(reason = '') {
-        if (this.provider !== 'outlook' || !this.address) return;
-        this.outlookPool.markInvalid(this.address, reason);
+        if (!this.address) return;
+        if (this.provider === 'outlook') {
+            this.outlookPool.markInvalid(this.address, reason);
+            return;
+        }
+        if (this.provider === 'opcinbox') {
+            // 该邮箱已被 OpenAI 占用（或流程已部分成功）：标记已售，永不再分配
+            this.markOpcSold(this.address).catch((err) => {
+                console.warn(`[Mail][opcinbox] 标记已售失败: ${err.message}`);
+            });
+        }
     }
 
     getInboxUrl() {
         if (this.provider === 'outlook') {
             return 'https://outlook.live.com/mail/0/inbox';
+        }
+        if (this.provider === 'opcinbox') {
+            return `${this.baseUrl}/`;
         }
         if (this.provider === 'cloud-mail') {
             return `${this.baseUrl}/`;
@@ -639,6 +658,9 @@ class MailProvider {
     async getMails(limit = 10, offset = 0) {
         if (this.provider === 'outlook') {
             return await this._getMailsOutlook(this.address, limit);
+        }
+        if (this.provider === 'opcinbox') {
+            return await this._getMailsOpc(this.address, limit);
         }
         if (this.provider === 'cloud-mail') {
             return await this._getMailsCloudMail(limit);
@@ -803,6 +825,9 @@ class MailProvider {
         if (this.provider === 'outlook') {
             return await this._getMailsOutlook(address, limit);
         }
+        if (this.provider === 'opcinbox') {
+            return await this._getMailsOpc(address, limit);
+        }
         if (this.provider === 'cloud-mail') {
             return await this._getMailsByAddressCloudMail(address, limit);
         }
@@ -829,6 +854,166 @@ class MailProvider {
         }
 
         return await this._fetchMailsByAdmin(normalized, limit, offset);
+    }
+
+    /* ================= opcinbox 邮箱库存后端 =================
+     * 适配 mail.opcinbox.com（邮箱接验证码 · 库存与交付管理后台）
+     * 协议（逆向自其 admin 前端）：
+     *   登录: POST /api/login {email, password} -> {ok, token, role}
+     *   认证: 之后所有请求带 header x-token: <token>
+     *   库存: GET  /api/admin/accounts            -> {accounts:[{email, enabled, sold_at, ...}]}
+     *   补货: POST /api/admin/accounts/generate   {count} -> 批量生成新邮箱
+     *   收件: GET  /api/messages?alias=<邮箱>     -> {messages:[{code, subject, ...}]}（code 为服务端解析好的验证码）
+     *   标记: POST /api/admin/accounts/action     {action:'mark', email, field:'sold', value:1}
+     */
+
+    _opcHeaders() {
+        return {
+            'Content-Type': 'application/json',
+            'x-token': this.opcToken || '',
+        };
+    }
+
+    async _ensureOpcToken() {
+        if (this.opcToken) return this.opcToken;
+        const email = String(this.adminEmail || '').trim();
+        const password = String(this.adminPassword || '').trim();
+        if (!email || !password) {
+            throw new Error('[opcinbox] 缺少管理员账号密码，请配置 mailAdminEmail + mailAdminPassword');
+        }
+        const response = await this._requestWithRetry(
+            '[opcinbox] 管理员登录',
+            () => this.axiosDirect.post(
+                `${this.baseUrl}/api/login`,
+                { email, password },
+                { headers: { 'Content-Type': 'application/json' }, timeout: 60000 }
+            ),
+            { attempts: 4, baseDelayMs: 2000 }
+        );
+        const data = response.data || {};
+        if (!data.ok || !data.token) {
+            throw new Error(`[opcinbox] 登录失败: ${data.error || '未知错误'}`);
+        }
+        this.opcToken = data.token;
+        console.log(`[Mail][opcinbox] 管理员登录成功: ${data.email || email}（${data.role || 'unknown'}）`);
+        return this.opcToken;
+    }
+
+    async _fetchOpcAccounts() {
+        await this._ensureOpcToken();
+        const response = await this._requestWithRetry(
+            '[opcinbox] 获取账号库存',
+            () => this.axiosDirect.get(
+                `${this.baseUrl}/api/admin/accounts`,
+                { headers: this._opcHeaders(), timeout: 60000 }
+            ),
+            { attempts: 4, baseDelayMs: 2000 }
+        );
+        const data = response.data || {};
+        if (!data.ok) {
+            throw new Error(`[opcinbox] 获取账号库存失败: ${data.error || '未知错误'}`);
+        }
+        return Array.isArray(data.accounts) ? data.accounts : [];
+    }
+
+    _isOpcAccountUsable(account) {
+        // 可用 = 启用 且 未售出（sold_at 为真实售出时间，mark_sold 为后台手动标记，任一非空即不可再分配）
+        return !!(account && account.email && account.enabled === 1 && !account.sold_at && !account.mark_sold);
+    }
+
+    async _pickOpcAccount() {
+        let accounts = await this._fetchOpcAccounts();
+        let usable = accounts.filter(a => this._isOpcAccountUsable(a));
+        if (usable.length === 0) {
+            // 库存耗尽：尝试生成一批新的再挑（注意：子管理员无生成权限，此处失败仅警告降级）
+            console.log('[Mail][opcinbox] 可用库存为空，尝试自动生成 10 个新邮箱...');
+            try {
+                await this.axiosDirect.post(
+                    `${this.baseUrl}/api/admin/accounts/generate`,
+                    { count: 10 },
+                    { headers: this._opcHeaders(), timeout: 60000 }
+                );
+                accounts = await this._fetchOpcAccounts();
+                usable = accounts.filter(a => this._isOpcAccountUsable(a));
+            } catch (err) {
+                console.warn(`[Mail][opcinbox] 自动生成失败（子管理员通常无此权限，需主管理员在后台补货）: ${err.message}`);
+            }
+        }
+        if (usable.length === 0) {
+            throw new Error('[opcinbox] 账号库存为空，请让主管理员到后台生成新邮箱（子管理员无生成权限）');
+        }
+        return usable[0];
+    }
+
+    async _createAddressOpc() {
+        const account = await this._pickOpcAccount();
+        this.address = account.email;
+        this.addressId = null;
+        this.addressPassword = null;
+        this.jwt = 'opcinbox';
+        this._cacheCurrentSession();
+        console.log(`[Mail][opcinbox] 分配库存邮箱: ${this.address}`);
+        return { jwt: this.jwt, address: this.address, addressId: null };
+    }
+
+    _normalizeOpcMessages(rows = []) {
+        return rows.map((m) => {
+            const subject = String(m?.subject || '');
+            const text = String(m?.text || m?.content || '');
+            const code = m?.code ? String(m.code) : '';
+            const raw = [subject, text, code ? `验证码: ${code}` : '']
+                .filter(v => v.trim().length > 0)
+                .join('\n\n');
+            return {
+                ...m,
+                raw,
+                subject,
+                text,
+                code: code || null,
+            };
+        });
+    }
+
+    async _getMailsOpc(address, limit = 10) {
+        const normalized = this._normalizeAddress(address);
+        if (!normalized) {
+            throw new Error('[opcinbox] 邮箱地址为空');
+        }
+        await this._ensureOpcToken();
+        const response = await this._requestWithRetry(
+            '[opcinbox] 读取收件箱',
+            () => this.axiosDirect.get(
+                `${this.baseUrl}/api/messages`,
+                {
+                    params: { alias: normalized },
+                    headers: this._opcHeaders(),
+                    timeout: 60000,
+                }
+            ),
+            { attempts: 4, baseDelayMs: 2000 }
+        );
+        const data = response.data || {};
+        if (!data.ok) {
+            throw new Error(`[opcinbox] 读取收件箱失败: ${data.error || '未知错误'}`);
+        }
+        return this._normalizeOpcMessages(Array.isArray(data.messages) ? data.messages : []).slice(0, limit);
+    }
+
+    async markOpcSold(email) {
+        const target = this._normalizeAddress(email || this.address);
+        if (!target) return false;
+        await this._ensureOpcToken();
+        await this._requestWithRetry(
+            '[opcinbox] 标记售出',
+            () => this.axiosDirect.post(
+                `${this.baseUrl}/api/admin/accounts/action`,
+                { action: 'mark', email: target, field: 'sold', value: 1 },
+                { headers: this._opcHeaders(), timeout: 60000 }
+            ),
+            { attempts: 3, baseDelayMs: 2000 }
+        );
+        console.log(`[Mail][opcinbox] 已标记售出: ${target}`);
+        return true;
     }
 }
 

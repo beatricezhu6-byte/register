@@ -171,22 +171,48 @@ class OAuthService {
 
     /**
      * 获取 OAuth 授权 URL
+     * @param {object} [options]
+     * @param {boolean} [options.forceLogin=true] - 是否带 prompt=login（强制回登录页）。
+     *   注册完成后的补跳授权应传 false，让已建立的会话直接过授权。
      * @returns {string} 授权 URL
      */
-    getAuthUrl() {
+    getAuthUrl({ forceLogin = true } = {}) {
         const params = new URLSearchParams({
             client_id: this.clientId,
             code_challenge: this.codeChallenge,
             code_challenge_method: 'S256',
             codex_cli_simplified_flow: 'true',
             id_token_add_organizations: 'true',
-            prompt: 'login',
             redirect_uri: this.redirectUri,
             response_type: 'code',
             scope: 'openid email profile offline_access',
             state: this.state
         });
+        if (forceLogin) {
+            params.set('prompt', 'login');
+        }
         return `https://auth.openai.com/oauth/authorize?${params.toString()}`;
+    }
+
+    /**
+     * 获取注册页 URL（纯邮箱模式打开浏览器直接落注册页，而非先落登录页）
+     * 携带 OAuth 上下文参数：若服务端保留交易，注册完自动直通 consent → localhost 回调；
+     * 若被忽略，注册完会落出认证域，由 browserService 补跳授权页（authorizeUrl）收尾。
+     * @returns {string} create-account URL
+     */
+    getCreateAccountUrl() {
+        const params = new URLSearchParams({
+            client_id: this.clientId,
+            code_challenge: this.codeChallenge,
+            code_challenge_method: 'S256',
+            codex_cli_simplified_flow: 'true',
+            id_token_add_organizations: 'true',
+            redirect_uri: this.redirectUri,
+            response_type: 'code',
+            scope: 'openid email profile offline_access',
+            state: this.state
+        });
+        return `https://auth.openai.com/create-account?${params.toString()}`;
     }
 
     /**

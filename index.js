@@ -1535,21 +1535,26 @@ async function runSingleEmailRegistration() {
         console.log(`[邮箱注册] 使用邮箱: ${email}`);
 
         try {
-            // 2. OAuth 注册 + 授权一体化（新邮箱自动进入注册流）
+            // 2. OAuth 注册 + 授权一体化（打开浏览器直接落注册页，而非停在登录页）
             oauthService.regeneratePKCE();
-            const authUrl = oauthService.getAuthUrl();
-            console.log(`[邮箱注册] OAuth URL: ${authUrl.substring(0, 100)}...`);
+            const createAccountUrl = oauthService.getCreateAccountUrl();
+            const authorizeUrl = oauthService.getAuthUrl(); // 第一跳：建立 OAuth 交易
+            // 补跳授权页用无 prompt=login 的 URL，让注册建立的会话直接过授权
+            const fallbackAuthorizeUrl = oauthService.getAuthUrl({ forceLogin: false });
+            console.log(`[邮箱注册] 注册页 URL: ${createAccountUrl.substring(0, 90)}...`);
             runContext.stage = 'email_oauth';
-            await browserService.navigateToOAuth(authUrl);
+            await browserService.openRegistrationEntry(authorizeUrl, createAccountUrl);
 
             const callbackUrl = await browserService.oauthLoginAndAuthorize({
                 loginMethod: 'email',
+                isNewEmailRegistration: true,
                 email,
                 password: userData.password,
                 fullName: userData.fullName,
                 age: userData.age,
                 birthDate: userData.birthDate,
                 redirectUri: oauthService.redirectUri,
+                authorizeUrl: fallbackAuthorizeUrl,
                 onEmailCodeNeeded: async () => {
                     console.log('[邮箱注册] 需要邮箱验证码，轮询 Outlook...');
                     const code = await pollEmailCode(mailProvider, 30, 5000, {
@@ -1597,8 +1602,9 @@ async function runSingleEmailRegistration() {
             return true;
         } catch (error) {
             // OAUTH_INVALID_CREDENTIALS 在纯邮箱模式下只可能由「邮箱已有账号」触发（干净邮箱走创建密码流程），
+            // EMAIL_ALREADY_IN_USE 是注册流被重定向到登录密码页——同样说明该邮箱在 OpenAI 已有账号。
             // 与 emailVerified 同样视为邮箱已烧毁，防止回池复用 + noRetryDelay 造成无退避死循环
-            if (emailVerified || error?.code === 'OAUTH_INVALID_CREDENTIALS') {
+            if (emailVerified || error?.code === 'OAUTH_INVALID_CREDENTIALS' || error?.code === 'EMAIL_ALREADY_IN_USE') {
                 // 邮箱验证码已通过或邮箱已有账号：账号可能已创建（邮箱已烧毁），标记无效防止回池复用导致死循环
                 mailProvider.markOutlookInvalid(`注册流程失败: ${String(error?.message || '').slice(0, 200)}`);
             } else {
@@ -1644,17 +1650,43 @@ async function startEmailBatch() {
 
     assertNotRunningWithXvfb();
 
-    if (MAIL_PROVIDER !== 'outlook') {
-        console.error('[错误] 纯邮箱注册需要 mailProvider=outlook，请在配置页将邮箱服务切换为 outlook');
+    if (MAIL_PROVIDER !== 'outlook' && MAIL_PROVIDER !== 'opcinbox') {
+        console.error('[错误] 纯邮箱注册需要 mailProvider=outlook 或 opcinbox，请在配置页切换');
         process.exit(1);
     }
-    {
+    if (MAIL_PROVIDER === 'outlook') {
         const { OutlookPool } = require('./src/outlookProvider');
         const stats = new OutlookPool(config.outlookPoolFile).stats();
         console.log(`[Mail][outlook] 账号池: 可用 ${stats.available} / 已用 ${stats.used} / 无效 ${stats.invalid} / 共 ${stats.total}`);
         if (stats.available < 1) {
             console.error('[错误] Outlook 账号池已耗尽（无可用邮箱），请先导入新的卡密');
             process.exit(1);
+        }
+    } else {
+        // opcinbox：拉一次库存概况（子管理员无生成权限，库存空了只能主管理员后台补货）
+        try {
+            const mp = new MailProvider({
+                baseUrl: config.mailBaseUrl,
+                provider: 'opcinbox',
+                adminEmail: config.mailAdminEmail,
+                adminPassword: config.mailAdminPassword,
+                domain: config.mailDomain,
+                proxy: config.proxyHost ? {
+                    host: config.proxyHost,
+                    port: config.proxyPort,
+                    username: config.proxyUsername,
+                    password: config.proxyPassword,
+                } : null,
+            });
+            const accounts = await mp._fetchOpcAccounts();
+            const usable = accounts.filter(a => mp._isOpcAccountUsable(a)).length;
+            console.log(`[Mail][opcinbox] 域名邮箱库存: 可用 ${usable} / 共 ${accounts.length}`);
+            if (usable < 1) {
+                console.error('[错误] opcinbox 域名邮箱库存已空，请联系主管理员到后台生成新邮箱');
+                process.exit(1);
+            }
+        } catch (err) {
+            console.warn(`[Mail][opcinbox] 库存预检失败（不阻断启动，任务内会重试）: ${err.message}`);
         }
     }
 
