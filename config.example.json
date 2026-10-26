@@ -37,5 +37,6 @@
   "museProxyNodes": [],
   "museClashConfigDir": "",
   "museCardMaxUse": 9,
+  "museInviteCode": "",
   "reportWebhook": ""
 }

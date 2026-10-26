@@ -62,8 +62,8 @@ function writeJson(filePath, value) {
 
 // safeConfig 是白名单，但这些键不在配置表单里（脚本/打包/回传用），必须原样保留，否则 UI 每保存一次就被清掉
 const CONFIG_PASSTHROUGH = [
-  'museRotateProxy', 'museProxyGroup', 'museProxyNodes', 'museClashConfigDir', 'museCardMaxUse',
-  'reportWebhook', 'edgePath',
+    'museRotateProxy', 'museProxyGroup', 'museProxyNodes', 'museClashConfigDir', 'museCardMaxUse',
+    'museInviteCode', 'reportWebhook', 'edgePath',
 ];
 
 function safeConfig(config = {}) {

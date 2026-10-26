@@ -1,9 +1,12 @@
 /**
  * Muse（Meta Muse）注册器（生产版，由 probe-muse.js 流程化而来）
- * 流程：opcinbox 临时邮箱 → 6 位验证码 → 姓名生日 → 终态判定（地区闸 / 成功）→ 绑卡（注册成功才走）
+ * 流程：opcinbox 临时邮箱 → 6 位验证码 → 姓名生日 → 终态判定（地区闸 / 成功）→ 兑换邀请码（仅成功）→ 绑卡（注册成功才走）
  * 用法：node scripts/muse-register.js --count=1 --mode=full|probe
- *   full  = 完整注册（消耗邮箱，落 muse-accounts.json，成功后自动从卡池领卡绑卡）
+ *   full  = 完整注册（消耗邮箱，落 muse-accounts.json，成功后自动兑换邀请码 + 从卡池领卡绑卡）
  *   probe = 仅探测页面（不消耗邮箱，验证出口 IP 是否过地区闸）
+ * 邀请码：注册成功后自动走 Settings → General → Usage → Redeem invite code，
+ *         只填 config.museInviteCode 配置的码（为空则整体跳过，绝不填别人的码）；
+ *         48 小时兑换窗（从建站即开始计时），双方各得 10 亿 tokens，一号一码
  * 地区伪装：en-US + America/New_York（BrowserService locale/timezone，见 src/browserService.js）
  * 代理轮换：一号一节点（Clash 美国节点组，见 src/proxyRotator.js）
  * 银行卡池：消耗制，一张卡默认最多 9 次（config.museCardMaxUse 可改），用完自动停用；
@@ -219,6 +222,100 @@ async function runCardStep(page, index, shot) {
     }
 }
 
+// ---------- 邀请码兑换（注册成功后：Settings → General → Usage → Redeem invite code） ----------
+
+/** 打开设置页并尝试定位兑换入口；返回是否看到兑换相关 UI */
+async function openInviteRedeem(page) {
+    for (const route of ['https://muse.ai/settings', 'https://muse.ai/settings/general']) {
+        await page.goto(route, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(() => {});
+        await SLEEP(5000);
+        // 先点开 "Redeem invite code" 入口（可能在 General → Usage 区，或藏在折叠面板里）
+        const opened = await page.evaluate(() => {
+            const rx = /redeem.*(invite|token)|invite.*code|兑换|邀请码/i;
+            const els = Array.from(document.querySelectorAll('button, [role="button"], a, [role="tab"], [role="switch"]'))
+                .filter(e => e.offsetParent !== null && rx.test((e.innerText || '').trim()));
+            if (els.length) { els[0].click(); return (els[0].innerText || '').trim(); }
+            return null;
+        }).catch(() => null);
+        if (opened) await SLEEP(2500);
+        const hasUi = await page.evaluate(() => {
+            const rx = /redeem|invite|referral|兑换|邀请/i;
+            const inputs = Array.from(document.querySelectorAll('input:not([type="hidden"])')).filter(i => i.offsetParent !== null);
+            const inputHit = inputs.some(i => rx.test(`${i.placeholder || ''} ${i.getAttribute('aria-label') || ''} ${i.name || ''} ${i.id || ''}`));
+            const textHit = rx.test((document.body?.innerText || '').slice(0, 4000));
+            return inputHit || textHit;
+        }).catch(() => false);
+        if (hasUi) return route;
+    }
+    return null;
+}
+
+/** 兑换邀请码：只填 config.museInviteCode（为空则整体跳过，绝不填任何其他码） */
+async function redeemInvite(page, index, shot) {
+    const code = String(config.museInviteCode || '').trim().replace(/\s+/g, '').toUpperCase();
+    if (!code) {
+        log(`[${index}/${COUNT}] 未配置邀请码（config.museInviteCode），跳过兑换`);
+        return { code: '', status: 'skipped' };
+    }
+    log(`[${index}/${COUNT}] 开始兑换邀请码: ${code}`);
+    try {
+        const route = await openInviteRedeem(page);
+        if (!route) {
+            await shot('invite-entry-not-found').catch(() => {});
+            log(`[${index}/${COUNT}] 设置页未找到兑换入口`);
+            return { code, status: 'entry_not_found' };
+        }
+        // 填入邀请码输入框（只认邀请/兑换语境的输入框，找不到就明说，不瞎填）
+        const filled = await page.evaluate((c) => {
+            const rx = /invite|referral|redeem|兑换|邀请/i;
+            const inputs = Array.from(document.querySelectorAll('input:not([type="hidden"])')).filter(i => i.offsetParent !== null);
+            const input = inputs.find(i => rx.test(`${i.placeholder || ''} ${i.getAttribute('aria-label') || ''} ${i.name || ''} ${i.id || ''}`));
+            if (!input) return null;
+            input.scrollIntoView({ block: 'center' });
+            input.focus();
+            input.click();
+            const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+            setter.call(input, c);
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            return input.value;
+        }, code).catch(() => null);
+        if (filled !== code) {
+            await shot('invite-input-not-found').catch(() => {});
+            log(`[${index}/${COUNT}] 未找到邀请码输入框（filled=${filled}）`);
+            return { code, status: 'input_not_found' };
+        }
+        await SLEEP(800);
+        await shot('invite-filled');
+        // 提交
+        await page.evaluate(() => {
+            const btns = Array.from(document.querySelectorAll('button, [role="button"]'))
+                .filter(b => b.offsetParent !== null && (b.innerText || '').trim().length > 0);
+            const submit = btns.find(b => /redeem|confirm|兑换|确认|submit|apply/i.test((b.innerText || '').trim()));
+            (submit || btns[btns.length - 1])?.click();
+        }).catch(() => {});
+        await SLEEP(6000);
+        const p = await dumpPage(page, '兑换后').catch(() => null);
+        const text = p?.text || '';
+        if (/invalid|expired|already (used|redeemed)|used up|limit reached|错误|失败|无效|已用完|已达上限|不符合/i.test(text)) {
+            await shot('invite-failed').catch(() => {});
+            log(`[${index}/${COUNT}] 兑换失败: ${text.substring(0, 100)}`);
+            return { code, status: 'failed', error: text.substring(0, 120) };
+        }
+        if (/success|succeed|redeemed|已兑换|兑换成功|additional tokens|tokens.*added|到账/i.test(text)) {
+            await shot('invite-success').catch(() => {});
+            log(`[${index}/${COUNT}] 兑换成功: ${code}`);
+            return { code, status: 'success' };
+        }
+        await shot('invite-unconfirmed').catch(() => {});
+        log(`[${index}/${COUNT}] 兑换结果未确认: ${text.substring(0, 100)}`);
+        return { code, status: 'unconfirmed', error: text.substring(0, 120) };
+    } catch (e) {
+        log(`[${index}/${COUNT}] 兑换异常: ${e.message}`);
+        return { code, status: 'error', error: e.message };
+    }
+}
+
 async function runOne(index) {
     const proxy = config.proxyHost ? {
         host: config.proxyHost, port: config.proxyPort,
@@ -423,13 +520,16 @@ async function runOne(index) {
         const p4 = await dumpPage(browserService.page, '终态');
         const status = classifyFinal(p4);
         await shot('final');
-        // 注册成功才走绑卡（地区闸/资料页未完都不碰卡池）
+        // 注册成功才走后续步骤（地区闸/资料页未完都不碰）
+        let inviteStep = null;
         let cardStep = null;
         if (status === 'success') {
+            // 48 小时兑换窗从建号即开始：先兑自己的邀请码，再走绑卡
+            inviteStep = await redeemInvite(browserService.page, index, shot);
             cardStep = await runCardStep(browserService.page, index, shot);
         }
-        appendResult({ ...base, email, status, finalUrl: p4?.url, card: cardStep });
-        log(`[${index}/${COUNT}] 终态: ${status} | ${p4?.url}${cardStep ? ` | 绑卡: ${cardStep.status}` : ''} | ${p4?.text?.substring(0, 100)}`);
+        appendResult({ ...base, email, status, finalUrl: p4?.url, invite: inviteStep, card: cardStep });
+        log(`[${index}/${COUNT}] 终态: ${status} | ${p4?.url}${inviteStep ? ` | 邀请码: ${inviteStep.status}` : ''}${cardStep ? ` | 绑卡: ${cardStep.status}` : ''} | ${p4?.text?.substring(0, 100)}`);
         return status;
     } finally {
         await browserService.close().catch(() => {});
@@ -438,7 +538,7 @@ async function runOne(index) {
 
 (async () => {
     fs.mkdirSync(SHOT_DIR, { recursive: true });
-    log(`模式=${MODE}，数量=${COUNT}，邮箱后端=${config.mailProvider}，结果文件=${RESULT_FILE}`);
+    log(`模式=${MODE}，数量=${COUNT}，邮箱后端=${config.mailProvider}，邀请码=${config.museInviteCode || '（未配置，跳过兑换）'}，结果文件=${RESULT_FILE}`);
 
     // 代理轮换器（本机 Clash 多节点，一号一节点）；不可用时退化为单节点
     let rotator = null;

@@ -178,4 +178,7 @@ module.exports = {
     // 手机国家
     phoneCountryCode: String(config.phoneCountryCode || 'GB').trim().toUpperCase(),
     phoneCountries,
+
+    // Muse 邀请码（注册成功后自动兑换；只填这里配置的码，为空则跳过兑换）
+    museInviteCode: String(config.museInviteCode || '').trim().replace(/\s+/g, '').toUpperCase(),
 };
