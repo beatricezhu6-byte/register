@@ -1116,13 +1116,14 @@ function getMuseTargetCount() {
 async function startMuseRun() {
   const mode = document.querySelector('#museRunMode').value;
   const targetCount = getMuseTargetCount();
-  const result = await api.startRun({ platform: 'muse', mode, targetCount });
+  const inviteCode = (document.querySelector('#museInviteCode')?.value || '').trim();
+  const result = await api.startRun({ platform: 'muse', mode, targetCount, inviteCode });
   if (!result.ok) {
     toast(result.message || 'Muse 任务启动失败');
     return;
   }
   updateRunState(true);
-  toast(`Muse 任务已启动，PID=${result.pid}，目标账号=${targetCount}`);
+  toast(`Muse 任务已启动，PID=${result.pid}，目标账号=${targetCount}${inviteCode ? `，邀请码=${inviteCode.toUpperCase()}` : ''}`);
 }
 
 async function openTokenDir() {
@@ -1292,6 +1293,11 @@ window.__setDesktopView = setView;
 async function boot() {
   bindEvents();
   await refreshSummary();
+  // 邀请码输入框启动时预填配置里的单码（留空则用码池轮换；用户可随手改）
+  const inviteInput = document.querySelector('#museInviteCode');
+  if (inviteInput && !inviteInput.value && state.config.museInviteCode) {
+    inviteInput.value = state.config.museInviteCode;
+  }
   const initialView = ['console', 'config', 'sms', 'outlook', 'cards', 'accounts', 'token-status'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'console';
   setView(initialView);
   await refreshTokenStatus({ silent: true });

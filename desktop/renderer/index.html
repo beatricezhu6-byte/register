@@ -112,8 +112,12 @@
                 <label>新增账号数量
                   <input id="museTargetCount" type="number" min="1" max="100" step="1" value="1" />
                 </label>
+                <label>邀请码（想填哪个填哪个）
+                  <input id="museInviteCode" type="text" maxlength="32" placeholder="留空 = 用 config.museInviteCodes 码池轮换 / 单码" />
+                </label>
               </div>
               <p class="board-note">地区闸锁定美国/加拿大：机房出口 IP 会被判「不在你的国家或地区开放」落等候名单，需美国住宅 IP 才能建成账号；每个账号的终态会记录在 muse-accounts.json。</p>
+              <p class="board-note">邀请码在注册成功后自动兑换（Settings → General → Usage → Redeem invite code，48 小时内）：上面输入框指定 > 配置码池轮换 > 配置单码；留空且无配置则跳过。每个账号实际填的码记入 muse-accounts.json 的 invite 字段。</p>
               <div class="button-row">
                 <button class="primary-button" id="museStartBtn">开始任务</button>
                 <button class="danger-button" id="museStopBtn" disabled>停止任务</button>

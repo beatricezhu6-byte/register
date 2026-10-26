@@ -4,9 +4,10 @@
  * 用法：node scripts/muse-register.js --count=1 --mode=full|probe
  *   full  = 完整注册（消耗邮箱，落 muse-accounts.json，成功后自动兑换邀请码 + 从卡池领卡绑卡）
  *   probe = 仅探测页面（不消耗邮箱，验证出口 IP 是否过地区闸）
- * 邀请码：注册成功后自动走 Settings → General → Usage → Redeem invite code，
- *         只填 config.museInviteCode 配置的码（为空则整体跳过，绝不填别人的码）；
- *         48 小时兑换窗（从建站即开始计时），双方各得 10 亿 tokens，一号一码
+ * 邀请码：注册成功后自动走 Settings → General → Usage → Redeem invite code。
+ *         想填哪个填哪个，优先级：--invite=码（控制台输入框）> config.museInviteCodes 码池轮换
+ *         > config.museInviteCode 单码；都为空则跳过。每个账号用了哪个码记入 muse-accounts.json。
+ *         48 小时兑换窗（从建号即开始计时），双方各得 10 亿 tokens，一号一码
  * 地区伪装：en-US + America/New_York（BrowserService locale/timezone，见 src/browserService.js）
  * 代理轮换：一号一节点（Clash 美国节点组，见 src/proxyRotator.js）
  * 银行卡池：消耗制，一张卡默认最多 9 次（config.museCardMaxUse 可改），用完自动停用；
@@ -35,6 +36,32 @@ function getArg(name, def) {
 }
 const COUNT = Math.max(1, Math.min(100, parseInt(getArg('count', '1'), 10) || 1));
 const MODE = getArg('mode', 'full') === 'probe' ? 'probe' : 'full';
+
+// ---------- 邀请码来源（优先级从高到低） ----------
+// 1) --invite=XXXXXX 命令行参数（控制台输入框/一次性指定，本批每个账号都填它）
+// 2) config.museInviteCodes 码池（数组，一批账号轮换填，记录各自用了哪个）
+// 3) config.museInviteCode 单码（兼容旧配置）
+// 都为空 → 不兑换
+const normCode = (c) => String(c || '').trim().replace(/\s+/g, '').toUpperCase();
+const INVITE_ARG = normCode(getArg('invite', ''));
+const INVITE_POOL = [...new Set((Array.isArray(config.museInviteCodes) ? config.museInviteCodes : [])
+    .map(normCode).filter(Boolean))];
+const INVITE_SINGLE = normCode(config.museInviteCode);
+let inviteCursor = 0;
+function nextInviteCode() {
+    if (INVITE_ARG) return INVITE_ARG;
+    if (INVITE_POOL.length) {
+        const code = INVITE_POOL[inviteCursor % INVITE_POOL.length];
+        inviteCursor += 1;
+        return code;
+    }
+    return INVITE_SINGLE;
+}
+function describeInviteStrategy() {
+    if (INVITE_ARG) return `指定=${INVITE_ARG}`;
+    if (INVITE_POOL.length) return `码池轮换 ${INVITE_POOL.length} 个（${INVITE_POOL.join(' / ')}）`;
+    return INVITE_SINGLE || '未配置（跳过兑换）';
+}
 
 const log = (...args) => console.log('[Muse]', ...args);
 
@@ -250,11 +277,10 @@ async function openInviteRedeem(page) {
     return null;
 }
 
-/** 兑换邀请码：只填 config.museInviteCode（为空则整体跳过，绝不填任何其他码） */
-async function redeemInvite(page, index, shot) {
-    const code = String(config.museInviteCode || '').trim().replace(/\s+/g, '').toUpperCase();
+/** 兑换邀请码：code 由调用方给出（--invite 参数 / 码池轮换 / 单码）；为空则整体跳过 */
+async function redeemInvite(page, index, shot, code) {
     if (!code) {
-        log(`[${index}/${COUNT}] 未配置邀请码（config.museInviteCode），跳过兑换`);
+        log(`[${index}/${COUNT}] 本次未指定邀请码，跳过兑换`);
         return { code: '', status: 'skipped' };
     }
     log(`[${index}/${COUNT}] 开始兑换邀请码: ${code}`);
@@ -524,8 +550,8 @@ async function runOne(index) {
         let inviteStep = null;
         let cardStep = null;
         if (status === 'success') {
-            // 48 小时兑换窗从建号即开始：先兑自己的邀请码，再走绑卡
-            inviteStep = await redeemInvite(browserService.page, index, shot);
+            // 48 小时兑换窗从建号即开始：先兑邀请码（想填哪个填哪个），再走绑卡
+            inviteStep = await redeemInvite(browserService.page, index, shot, nextInviteCode());
             cardStep = await runCardStep(browserService.page, index, shot);
         }
         appendResult({ ...base, email, status, finalUrl: p4?.url, invite: inviteStep, card: cardStep });
@@ -538,7 +564,7 @@ async function runOne(index) {
 
 (async () => {
     fs.mkdirSync(SHOT_DIR, { recursive: true });
-    log(`模式=${MODE}，数量=${COUNT}，邮箱后端=${config.mailProvider}，邀请码=${config.museInviteCode || '（未配置，跳过兑换）'}，结果文件=${RESULT_FILE}`);
+    log(`模式=${MODE}，数量=${COUNT}，邮箱后端=${config.mailProvider}，邀请码=${describeInviteStrategy()}，结果文件=${RESULT_FILE}`);
 
     // 代理轮换器（本机 Clash 多节点，一号一节点）；不可用时退化为单节点
     let rotator = null;

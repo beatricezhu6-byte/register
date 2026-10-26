@@ -63,7 +63,7 @@ function writeJson(filePath, value) {
 // safeConfig 是白名单，但这些键不在配置表单里（脚本/打包/回传用），必须原样保留，否则 UI 每保存一次就被清掉
 const CONFIG_PASSTHROUGH = [
     'museRotateProxy', 'museProxyGroup', 'museProxyNodes', 'museClashConfigDir', 'museCardMaxUse',
-    'museInviteCode', 'reportWebhook', 'edgePath',
+    'museInviteCode', 'museInviteCodes', 'reportWebhook', 'edgePath',
 ];
 
 function safeConfig(config = {}) {
@@ -1038,7 +1038,10 @@ function startMuseRun(config, options = {}) {
   if (issues.length) return { ok: false, message: issues.join('；') };
   const count = Math.max(1, Math.min(100, Math.floor(Number(options.targetCount || 1) || 1)));
   const mode = String(options.mode || 'full') === 'probe' ? 'probe' : 'full';
+  // 邀请码：UI 输入框指定（想填哪个填哪个）；留空则脚本回落到 config 码池/单码
+  const inviteCode = String(options.inviteCode || '').trim().replace(/\s+/g, '').toUpperCase();
   const args = [path.join(appRoot, 'scripts', 'muse-register.js'), `--count=${count}`, `--mode=${mode}`];
+  if (inviteCode) args.push(`--invite=${inviteCode}`);
 
   lastLogLines = [];
   runStartedAt = Date.now();

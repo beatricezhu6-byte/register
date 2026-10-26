@@ -38,5 +38,6 @@
   "museClashConfigDir": "",
   "museCardMaxUse": 9,
   "museInviteCode": "",
+  "museInviteCodes": [],
   "reportWebhook": ""
 }

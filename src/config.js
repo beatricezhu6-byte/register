@@ -179,6 +179,9 @@ module.exports = {
     phoneCountryCode: String(config.phoneCountryCode || 'GB').trim().toUpperCase(),
     phoneCountries,
 
-    // Muse 邀请码（注册成功后自动兑换；只填这里配置的码，为空则跳过兑换）
+    // Muse 邀请码（注册成功后自动兑换；想填哪个填哪个：命令行/UI 指定 > 码池轮换 > 单码，全空则跳过）
     museInviteCode: String(config.museInviteCode || '').trim().replace(/\s+/g, '').toUpperCase(),
+    museInviteCodes: [...new Set((Array.isArray(config.museInviteCodes) ? config.museInviteCodes : [])
+        .map(c => String(c || '').trim().replace(/\s+/g, '').toUpperCase())
+        .filter(Boolean))],
 };

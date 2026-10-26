@@ -12,6 +12,8 @@ let summary = {
     grizzlySmsApiKey: 'b3767a6cc64ce787916c51edd3272212',
     grizzlySmsService: 'dr',
     targetTokenCount: 1,
+    museInviteCode: 'VYVVGK',
+    museInviteCodes: ['VYVVGK', 'H8MB3S'],
   },
   issues: [],
   counts: { accounts: 3, usernames: 2, tokens: 1 },
