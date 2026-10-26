@@ -8,7 +8,9 @@
 const fs = require('fs');
 const path = require('path');
 
-const POOL_FILE = path.resolve(__dirname, '..', 'payment-cards.json');
+// 打包版 asar 只读：卡池落 GPT_REGISTER_DATA_DIR（userData），开发模式仍为项目根
+const DATA_DIR = process.env.GPT_REGISTER_DATA_DIR ? path.resolve(process.env.GPT_REGISTER_DATA_DIR) : path.resolve(__dirname, '..');
+const POOL_FILE = path.join(DATA_DIR, 'payment-cards.json');
 const DEFAULT_MAX_USE = 9;
 
 function detectBrand(number) {

@@ -7,6 +7,7 @@ const { MailProvider } = require('../src/mailProvider');
 const { normalizePhoneCountries, DEFAULT_PHONE_COUNTRIES } = require('../src/phoneCountryCatalog');
 const { OutlookPool, OutlookMailClient, isPlaceholderRefreshToken } = require('../src/outlookProvider');
 const paymentCardPool = require('../src/paymentCardPool');
+const { reportRunEnd } = require('../src/updateCheck');
 
 // Windows 控制台默认代码页为 GBK(936)，而 Electron 主进程的 console 输出是 UTF-8 字节，
 // 终端会按 GBK 解码，导致中文日志乱码。这里把控制台切换到 UTF-8 代码页，保证日志正常显示。
@@ -18,10 +19,15 @@ if (process.platform === 'win32') {
   }
 }
 
-const projectRoot = path.resolve(__dirname, '..');
-const configPath = path.join(projectRoot, 'config.json');
-const statsBaselinePath = path.join(projectRoot, 'desktop-stats-baseline.json');
-const tokenStatusPath = path.join(projectRoot, 'token-status.json');
+const projectRootDev = path.resolve(__dirname, '..');
+// 打包后 asar 只读：代码/脚本留在 asar（appRoot），所有可写数据（config/账号/token/卡池/profile/截图）落 userData（dataRoot）
+const isPackaged = app.isPackaged;
+const appRoot = isPackaged ? app.getAppPath() : projectRootDev;
+const dataRoot = isPackaged ? app.getPath('userData') : projectRootDev;
+const projectRoot = dataRoot;
+const configPath = path.join(dataRoot, 'config.json');
+const statsBaselinePath = path.join(dataRoot, 'desktop-stats-baseline.json');
+const tokenStatusPath = path.join(dataRoot, 'token-status.json');
 let mainWindow = null;
 let activeRun = null;
 let runStartedAt = null;
@@ -54,10 +60,16 @@ function writeJson(filePath, value) {
   fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
 }
 
+// safeConfig 是白名单，但这些键不在配置表单里（脚本/打包/回传用），必须原样保留，否则 UI 每保存一次就被清掉
+const CONFIG_PASSTHROUGH = [
+  'museRotateProxy', 'museProxyGroup', 'museProxyNodes', 'museClashConfigDir', 'museCardMaxUse',
+  'reportWebhook', 'edgePath',
+];
+
 function safeConfig(config = {}) {
   const provider = String(config.smsProvider || '').toLowerCase();
   const smsProvider = ['nexsms', 'grizzly'].includes(provider) ? provider : 'herosms';
-  return {
+  const base = {
     smsProvider,
     heroSmsApiKey: config.heroSmsApiKey || '',
     heroSmsService: config.heroSmsService || 'dr',
@@ -93,6 +105,31 @@ function safeConfig(config = {}) {
     tokenOutputDir: config.tokenOutputDir || 'tokens',
     tokenOutputDirs: Array.isArray(config.tokenOutputDirs) ? config.tokenOutputDirs : ['tokens'],
   };
+  for (const key of CONFIG_PASSTHROUGH) {
+    if (config[key] !== undefined) base[key] = config[key];
+  }
+  return base;
+}
+
+// Windows 自带 Edge：目标机器免装 Chrome，直接拿绝对路径给 chrome-launcher
+function detectEdgePath() {
+  const candidates = [
+    'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  ];
+  return candidates.find(p => fs.existsSync(p)) || '';
+}
+
+// 打包版首次启动：把包内种子 config 拷到 userData，并自动填 Edge 路径
+function seedPackagedConfig() {
+  if (!isPackaged) return;
+  if (fs.existsSync(configPath)) return;
+  const seedPath = path.join(appRoot, 'config.seed.json');
+  const seed = fs.existsSync(seedPath) ? readJson(seedPath, {}) : {};
+  const edge = detectEdgePath();
+  if (edge && !seed.chromePath) seed.chromePath = edge;
+  fs.mkdirSync(dataRoot, { recursive: true });
+  writeJson(configPath, seed);
 }
 
 function getTokenDir(config) {
@@ -172,7 +209,14 @@ function appendLog(source, text) {
 }
 
 function getNodeCommand() {
+  // 打包版没有系统 node，用 electron 二进制本身（spawn 时带 ELECTRON_RUN_AS_NODE=1）
+  if (isPackaged) return process.execPath;
   return process.env.GPT_REGISTER_NODE || 'node';
+}
+
+// 子进程统一环境：CONFIG_FILE 让脚本读 userData 里的配置，GPT_REGISTER_DATA_DIR 让相对路径落到可写目录
+function childEnv() {
+  return { ...process.env, FORCE_COLOR: '0', ELECTRON_RUN_AS_NODE: '1', CONFIG_FILE: configPath, GPT_REGISTER_DATA_DIR: dataRoot };
 }
 
 function summarizeError(error) {
@@ -537,7 +581,10 @@ function createWindow() {
   });
 }
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  seedPackagedConfig();
+  createWindow();
+});
 app.on('window-all-closed', () => {
   if (activeRun) {
     appendLog('system', '桌面窗口关闭，正在停止当前任务');
@@ -939,7 +986,7 @@ ipcMain.handle('runtime:start', async (_event, options = {}) => {
 
   fs.mkdirSync(getTokenDir(config), { recursive: true });
 
-  const args = ['index.js'];
+  const args = [path.join(appRoot, 'index.js')];
   if (mode === 'phase2') args.push('--phase2');
   if (mode === 'phase3') args.push('--phase3');
   if (mode === 'phase8') args.push('--phase8');
@@ -954,7 +1001,7 @@ ipcMain.handle('runtime:start', async (_event, options = {}) => {
 
   lastLogLines = [];
   runStartedAt = Date.now();
-  activeRun = spawn(getNodeCommand(), args, { cwd: projectRoot, env: { ...process.env, FORCE_COLOR: '0' }, windowsHide: false });
+  activeRun = spawn(getNodeCommand(), args, { cwd: projectRoot, env: childEnv(), windowsHide: false });
   const pid = activeRun.pid;
   appendLog('system', `任务已启动，PID=${pid}`);
   activeRun.stdout.on('data', data => appendLog('stdout', data.toString('utf8')));
@@ -970,6 +1017,7 @@ ipcMain.handle('runtime:start', async (_event, options = {}) => {
     activeRun = null;
     runStartedAt = null;
     emit('runtime:state', { isRunning: false, exitCode: code, durationMs });
+    reportRunEnd({ platform: 'openai', mode, targetCount, durationMs, exitCode: code }, { configPath });
   });
   emit('runtime:state', { isRunning: true, pid });
   return { ok: true, pid };
@@ -990,11 +1038,11 @@ function startMuseRun(config, options = {}) {
   if (issues.length) return { ok: false, message: issues.join('；') };
   const count = Math.max(1, Math.min(100, Math.floor(Number(options.targetCount || 1) || 1)));
   const mode = String(options.mode || 'full') === 'probe' ? 'probe' : 'full';
-  const args = ['scripts/muse-register.js', `--count=${count}`, `--mode=${mode}`];
+  const args = [path.join(appRoot, 'scripts', 'muse-register.js'), `--count=${count}`, `--mode=${mode}`];
 
   lastLogLines = [];
   runStartedAt = Date.now();
-  activeRun = spawn(getNodeCommand(), args, { cwd: projectRoot, env: { ...process.env, FORCE_COLOR: '0' }, windowsHide: false });
+  activeRun = spawn(getNodeCommand(), args, { cwd: projectRoot, env: childEnv(), windowsHide: false });
   const pid = activeRun.pid;
   appendLog('system', `Muse 注册任务已启动，PID=${pid}，模式=${mode}，目标=${count}`);
   activeRun.stdout.on('data', data => appendLog('stdout', data.toString('utf8')));
@@ -1010,6 +1058,7 @@ function startMuseRun(config, options = {}) {
     activeRun = null;
     runStartedAt = null;
     emit('runtime:state', { isRunning: false, exitCode: code, durationMs });
+    reportRunEnd({ platform: 'muse', mode, targetCount: count, durationMs, exitCode: code }, { configPath });
   });
   emit('runtime:state', { isRunning: true, pid });
   return { ok: true, pid };

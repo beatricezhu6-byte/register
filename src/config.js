@@ -3,7 +3,9 @@ const fs = require('fs');
 const { DEFAULT_PHONE_COUNTRIES, normalizePhoneCountries } = require('./phoneCountryCatalog');
 
 const configPath = path.join(__dirname, '..', 'config.json');
-const rootDir = path.join(__dirname, '..');
+// 打包版 asar 只读：主进程通过 GPT_REGISTER_DATA_DIR 传入 userData，所有相对输出路径落到可写目录
+const dataDirFromEnv = String(process.env.GPT_REGISTER_DATA_DIR || '').trim();
+const rootDir = dataDirFromEnv ? path.resolve(dataDirFromEnv) : path.join(__dirname, '..');
 
 function readJsonConfig(filePath) {
     if (!filePath || !fs.existsSync(filePath)) {

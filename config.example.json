@@ -36,5 +36,6 @@
   "museProxyGroup": "🐟漏网之鱼",
   "museProxyNodes": [],
   "museClashConfigDir": "",
-  "museCardMaxUse": 9
+  "museCardMaxUse": 9,
+  "reportWebhook": ""
 }

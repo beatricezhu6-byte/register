@@ -47,12 +47,28 @@
     "files": [
       "desktop/**/*",
       "src/**/*",
+      "scripts/**/*",
       "index.js",
       "cloudflare-email-worker.js",
       "cloudflare-email-worker-schema.sql",
+      "config.seed.json",
       "config.example.json",
       "package.json",
-      "node_modules/**/*"
+      "node_modules/**/*",
+      "!config.json",
+      "!muse-accounts.json",
+      "!payment-cards.json",
+      "!outlook-accounts.json",
+      "!accounts.json",
+      "!username.json",
+      "!token-status.json",
+      "!desktop-stats-baseline.json",
+      "!tokens/**/*",
+      "!debug-screenshots/**/*",
+      "!browser-profile*/**/*",
+      "!desktop-release/**/*",
+      "!.git/**/*",
+      "!logs/**/*"
     ],
     "extraMetadata": {
       "main": "desktop/main.js"
@@ -60,14 +76,6 @@
     "win": {
       "icon": "build/icon.ico",
       "target": [
-        {
-          "target": "nsis",
-          "arch": ["x64"]
-        },
-        {
-          "target": "msi",
-          "arch": ["x64"]
-        },
         {
           "target": "portable",
           "arch": ["x64"]

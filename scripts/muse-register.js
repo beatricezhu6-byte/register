@@ -20,8 +20,10 @@ const config = require('../src/config');
 
 const SLEEP = (ms) => new Promise(r => setTimeout(r, ms));
 const MUSE_URL = 'https://muse.ai/join';
-const RESULT_FILE = path.resolve(__dirname, '..', 'muse-accounts.json');
-const SHOT_DIR = path.resolve(__dirname, '..', 'debug-screenshots');
+// 打包版 asar 只读：结果/截图落 GPT_REGISTER_DATA_DIR（userData），开发模式仍为项目根
+const DATA_DIR = process.env.GPT_REGISTER_DATA_DIR ? path.resolve(process.env.GPT_REGISTER_DATA_DIR) : path.resolve(__dirname, '..');
+const RESULT_FILE = path.join(DATA_DIR, 'muse-accounts.json');
+const SHOT_DIR = path.join(DATA_DIR, 'debug-screenshots');
 
 // ---------- 参数解析 ----------
 function getArg(name, def) {
