@@ -207,6 +207,7 @@ function updateSummaryUi(summary) {
   fillConfigForm(state.config);
   fillSmsCards(state.config);
   updateSmsProviderUi();
+  updateInvitePoolUi();
   state.logs = summary.logs || [];
   renderLogs();
 }
@@ -1126,6 +1127,64 @@ async function startMuseRun() {
   toast(`Muse 任务已启动，PID=${result.pid}，目标账号=${targetCount}${inviteCode ? `，邀请码=${inviteCode.toUpperCase()}` : ''}`);
 }
 
+// ===== 邀请码码池（想填哪个填哪个，随时增删改） =====
+
+function normalizeInviteCodes(text) {
+  return [...new Set(String(text || '').split(/\r?\n/)
+    .map(line => line.trim().replace(/\s+/g, '').toUpperCase())
+    .filter(line => line && !line.startsWith('#')))];
+}
+
+function updateInvitePoolUi() {
+  const pool = Array.isArray(state.config.museInviteCodes) ? state.config.museInviteCodes : [];
+  const status = $('#invitePoolStatus');
+  if (status) {
+    status.textContent = pool.length
+      ? `码池：${pool.length} 个（${pool.join(' / ')}）· 轮换填充`
+      : '码池：未配置（用上面的单码或输入框）';
+  }
+}
+
+function updateInvitePoolCount() {
+  const count = normalizeInviteCodes($('#invitePoolText').value).length;
+  const counter = $('#invitePoolCount');
+  if (counter) counter.innerHTML = `已识别 <strong>${count}</strong> 个码`;
+  return count;
+}
+
+function openInvitePoolModal() {
+  const pool = Array.isArray(state.config.museInviteCodes) ? state.config.museInviteCodes : [];
+  $('#invitePoolText').value = pool.join('\n');
+  $('#invitePoolModal').hidden = false;
+  $('#invitePoolText').focus();
+  updateInvitePoolCount();
+}
+
+function closeInvitePoolModal() {
+  $('#invitePoolModal').hidden = true;
+}
+
+async function saveInvitePool(codes) {
+  const btn = $('#invitePoolSaveBtn');
+  btn.disabled = true;
+  try {
+    const result = await api.saveInviteCodes(codes);
+    if (result.ok) {
+      state.config.museInviteCodes = result.codes || [];
+      updateInvitePoolUi();
+      const saved = (result.codes || []).length;
+      toast(saved ? `码池已保存：${saved} 个码，轮换填充` : '码池已清空（用上面的单码或输入框）');
+      setTimeout(closeInvitePoolModal, 800);
+    } else {
+      toast(result.message || '保存失败');
+    }
+  } catch (error) {
+    toast(error.message || '保存失败');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function openTokenDir() {
   const result = await api.openTokenDir();
   if (result.ok) toast('Token 目录已打开');
@@ -1230,6 +1289,23 @@ function bindEvents() {
     if (!button || button.disabled) return;
     handleCardAction(button.dataset.action, button.dataset.id).catch(error => console.warn(error));
   });
+  // 邀请码码池
+  $('#invitePoolBtn').addEventListener('click', openInvitePoolModal);
+  $('#invitePoolCloseBtn').addEventListener('click', closeInvitePoolModal);
+  $('#invitePoolModal').addEventListener('click', (event) => {
+    if (event.target === $('#invitePoolModal')) closeInvitePoolModal();
+  });
+  $('#invitePoolText').addEventListener('input', updateInvitePoolCount);
+  $('#invitePoolClearBtn').addEventListener('click', () => {
+    $('#invitePoolText').value = '';
+    updateInvitePoolCount();
+  });
+  $('#invitePoolSaveBtn').addEventListener('click', () => {
+    saveInvitePool(normalizeInviteCodes($('#invitePoolText').value)).catch(error => console.warn(error));
+  });
+  $('#invitePoolClearAllBtn').addEventListener('click', () => {
+    saveInvitePool([]).catch(error => console.warn(error));
+  });
   // 账号信息
   $('#refreshAccountsBtn').addEventListener('click', () => refreshAccounts());
   $('#accountsTable').addEventListener('click', (event) => {
@@ -1257,6 +1333,7 @@ function bindEvents() {
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     if (!$('#cardImportModal').hidden) closeCardImportModal();
+    else if (!$('#invitePoolModal').hidden) closeInvitePoolModal();
     else if (!$('#outlookMailsModal').hidden) closeOutlookMailsModal();
     else if (!$('#outlookDetailModal').hidden) closeOutlookDetailModal();
     else if (!$('#outlookImportModal').hidden) closeOutlookImportModal();

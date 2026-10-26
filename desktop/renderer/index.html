@@ -118,6 +118,10 @@
               </div>
               <p class="board-note">地区闸锁定美国/加拿大：机房出口 IP 会被判「不在你的国家或地区开放」落等候名单，需美国住宅 IP 才能建成账号；每个账号的终态会记录在 muse-accounts.json。</p>
               <p class="board-note">邀请码在注册成功后自动兑换（Settings → General → Usage → Redeem invite code，48 小时内）：上面输入框指定 > 配置码池轮换 > 配置单码；留空且无配置则跳过。每个账号实际填的码记入 muse-accounts.json 的 invite 字段。</p>
+              <div class="invite-pool-bar">
+                <span class="invite-pool-status" id="invitePoolStatus">码池：未配置</span>
+                <button class="ghost-button small" id="invitePoolBtn">管理码池</button>
+              </div>
               <div class="button-row">
                 <button class="primary-button" id="museStartBtn">开始任务</button>
                 <button class="danger-button" id="museStopBtn" disabled>停止任务</button>
@@ -460,6 +464,32 @@
       <div class="modal-footer">
         <button class="ghost-button" id="cardImportFileBtn">从 txt 文件导入</button>
         <button class="primary-button" id="cardImportBtn">导入卡</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 邀请码码池管理模态框（随时增删改，保存即生效） -->
+  <div class="modal-overlay" id="invitePoolModal" hidden>
+    <div class="modal-card import-modal-card" role="dialog" aria-modal="true" aria-labelledby="invitePoolTitle">
+      <div class="modal-header">
+        <div>
+          <h3 id="invitePoolTitle">管理邀请码池</h3>
+          <p class="modal-subtitle">每行一个码，一批账号按顺序轮换填；上面输入框指定则优先用它。随时可改，保存即生效（# 开头行忽略）</p>
+        </div>
+        <button class="ghost-button small" id="invitePoolCloseBtn" aria-label="关闭">关闭</button>
+      </div>
+      <div class="modal-body import-modal-body">
+        <div class="import-editor">
+          <textarea id="invitePoolText" class="outlook-textarea" rows="6" spellcheck="false" placeholder="VYVVGK&#10;H8MB3S&#10;# 每行一个邀请码，旧的用完了随时换新的"></textarea>
+          <div class="import-editor-meta">
+            <span class="import-line-count" id="invitePoolCount">已识别 <strong>0</strong> 个码</span>
+            <button class="text-link-btn" id="invitePoolClearBtn" type="button">清空输入</button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="ghost-button" id="invitePoolClearAllBtn">清空码池</button>
+        <button class="primary-button" id="invitePoolSaveBtn">保存码池</button>
       </div>
     </div>
   </div>

@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('desktopApi', {
   getCards: () => ipcRenderer.invoke('cards:list'),
   resetCard: (id) => ipcRenderer.invoke('cards:reset', { id }),
   pickCardFile: () => ipcRenderer.invoke('cards:pick-file'),
+  saveInviteCodes: (codes) => ipcRenderer.invoke('invite:save', { codes }),
   onRuntimeLog: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('runtime:log', listener);

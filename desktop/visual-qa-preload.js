@@ -67,6 +67,11 @@ contextBridge.exposeInMainWorld('desktopApi', {
   importCards: async () => ({ ok: true, message: '导入完成：新增 1，更新 0，失败 0（每卡上限 9 次）', added: 1, updated: 0, failed: 0, errors: [], stats: cardsState.stats, cards: cardsState.cards }),
   resetCard: async () => ({ ok: true, message: '已恢复 ****5100 为可用', stats: cardsState.stats, cards: cardsState.cards }),
   pickCardFile: async () => ({ ok: false, canceled: true }),
+  saveInviteCodes: async (codes) => {
+    const list = [...new Set((Array.isArray(codes) ? codes : []).map(c => String(c || '').trim().replace(/\s+/g, '').toUpperCase()).filter(Boolean))];
+    summary = { ...summary, config: { ...summary.config, museInviteCodes: list } };
+    return { ok: true, codes: list };
+  },
   onRuntimeLog: (callback) => {
     logListeners.add(callback);
     return () => logListeners.delete(callback);

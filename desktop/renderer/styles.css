@@ -69,6 +69,8 @@ input:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 4px r
 button:hover:not(:disabled) { transform: translateY(-1px); }
 button:disabled { opacity: .45; cursor: not-allowed; }
 .run-panel .button-row { padding: 0 20px 20px; }
+.invite-pool-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 20px 16px; padding: 10px 12px; border: 1px dashed var(--line); border-radius: 8px; background: rgba(255,255,255,.5); }
+.invite-pool-status { color: var(--muted); font-size: 12px; line-height: 1.5; }
 .status-pill { padding: 7px 10px; border-radius: 999px; background: #edf2ef; color: var(--muted); font-size: 12px; font-weight: 800; }
 .status-pill.running { background: #dff3ec; color: var(--accent-dark); }
 .metric-strip { display: grid; gap: 12px; }

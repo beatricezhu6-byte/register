@@ -69,6 +69,15 @@ app.whenReady().then(async () => {
   await capture(win, 'cards-import-modal');
   await win.webContents.executeJavaScript(`document.querySelector('#cardImportCloseBtn').click()`);
 
+  // 邀请码码池：控制台 Muse 板块 → 码池管理模态框（预填配置里的 2 个码）
+  await win.webContents.executeJavaScript(`window.__setDesktopView('console')`);
+  await new Promise(resolve => setTimeout(resolve, 600));
+  await capture(win, 'invite-pool-bar');
+  await win.webContents.executeJavaScript(`document.querySelector('#invitePoolBtn').click()`);
+  await new Promise(resolve => setTimeout(resolve, 400));
+  await capture(win, 'invite-pool-modal');
+  await win.webContents.executeJavaScript(`document.querySelector('#invitePoolCloseBtn').click()`);
+
   // 接码配置页：默认 HeroSMS → 切换 Grizzly SMS → 切回 HeroSMS
   await win.webContents.executeJavaScript(`window.__setDesktopView('sms'); document.querySelector('#refreshSmsBtn').click()`);
   await new Promise(resolve => setTimeout(resolve, 600));

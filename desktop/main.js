@@ -970,6 +970,16 @@ ipcMain.handle('cards:pick-file', async () => {
   return { ok: true, filePath: result.filePaths[0] };
 });
 
+// 邀请码码池保存：想填哪个填哪个，随时增删改（去空格转大写 + 去重，空数组 = 清空）
+ipcMain.handle('invite:save', async (_event, payload = {}) => {
+  const codes = [...new Set((Array.isArray(payload.codes) ? payload.codes : [])
+    .map(c => String(c || '').trim().replace(/\s+/g, '').toUpperCase())
+    .filter(Boolean))];
+  const current = readJson(configPath, {});
+  writeJson(configPath, { ...current, museInviteCodes: codes });
+  return { ok: true, codes };
+});
+
 ipcMain.handle('runtime:start', async (_event, options = {}) => {
   if (activeRun) return { ok: false, message: '已有任务正在运行，请先停止或等待完成' };
   const config = safeConfig(readJson(configPath, {}));
