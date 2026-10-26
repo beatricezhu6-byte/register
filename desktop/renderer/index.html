@@ -19,6 +19,7 @@
         <button class="nav-item active" data-view="console"><span>控制台</span><small>运行与日志</small></button>
         <button class="nav-item" data-view="config"><span>后台配置</span><small>接口与浏览器</small></button>
         <button class="nav-item" data-view="sms"><span>接码配置</span><small>服务商与号码价格</small></button>
+        <button class="nav-item" data-view="cards"><span>银行卡池</span><small>Muse 绑卡消耗制</small></button>
         <button class="nav-item" data-view="outlook"><span>Outlook 邮箱池</span><small>卡密导入与管理</small></button>
         <button class="nav-item" data-view="accounts"><span>账号信息</span><small>注册账号与验证码</small></button>
         <button class="nav-item" data-view="token-status"><span>Token 状态</span><small>可用性检测</small></button>
@@ -267,6 +268,38 @@
         </div>
       </section>
 
+      <section class="view compact-view" id="view-cards">
+        <div class="hero-toolbar surface-panel">
+          <div>
+            <h3>银行卡池</h3>
+            <p>Muse 绑卡用，消耗制：一张卡默认最多 9 次，用完自动停用。卡号只显示后四位，全量信息仅注册流程内部读取。</p>
+          </div>
+          <div class="button-row">
+            <button class="primary-button" id="openCardImportBtn">导入卡</button>
+            <button class="ghost-button" id="refreshCardsBtn">刷新列表</button>
+          </div>
+        </div>
+
+        <div class="metric-strip cards-metrics">
+          <div><span>可用</span><strong id="cardsAvailable">0</strong></div>
+          <div><span>使用中</span><strong id="cardsInUse">0</strong></div>
+          <div><span>已用满</span><strong id="cardsExhausted">0</strong></div>
+          <div><span>已拒绝</span><strong id="cardsRejected">0</strong></div>
+          <div><span>总数</span><strong id="cardsTotal">0</strong></div>
+        </div>
+
+        <div class="table-wrap surface-panel">
+          <div class="panel-heading compact">
+            <h3>卡列表</h3>
+            <span class="soft-note">状态：可用 / 使用中 / 已用满 / 已拒绝</span>
+          </div>
+          <table>
+            <thead><tr><th>卡</th><th>品牌</th><th>有效期</th><th>持卡人</th><th>已用次数</th><th>状态</th><th>最近错误</th><th>导入时间</th><th>操作</th></tr></thead>
+            <tbody id="cardsTable"><tr><td colspan="9">暂无数据，请先导入</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
       <section class="view compact-view" id="view-outlook">
         <div class="hero-toolbar surface-panel">
           <div>
@@ -385,6 +418,44 @@
       <div class="modal-footer">
         <button class="ghost-button" id="outlookImportFileBtn">从 txt 文件导入</button>
         <button class="primary-button" id="outlookImportBtn">导入卡密</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 导入卡模态框（银行卡池） -->
+  <div class="modal-overlay" id="cardImportModal" hidden>
+    <div class="modal-card import-modal-card" role="dialog" aria-modal="true" aria-labelledby="cardImportTitle">
+      <div class="modal-header">
+        <div>
+          <h3 id="cardImportTitle">导入银行卡</h3>
+          <p class="modal-subtitle">每行一条，8 段用 ---- 分隔；重复卡号仅更新凭据（保留用量统计）；卡号需通过 Luhn 校验，# 开头行忽略</p>
+        </div>
+        <button class="ghost-button small" id="cardImportCloseBtn" aria-label="关闭">关闭</button>
+      </div>
+      <div class="modal-body import-modal-body">
+        <div class="import-format-legend" aria-hidden="true">
+          <span class="fmt-chip">卡号</span><span class="fmt-sep">——</span>
+          <span class="fmt-chip">有效期 MM/YY</span><span class="fmt-sep">——</span>
+          <span class="fmt-chip">CVV</span><span class="fmt-sep">——</span>
+          <span class="fmt-chip">持卡人姓名</span><span class="fmt-sep">——</span>
+          <span class="fmt-chip">街道</span><span class="fmt-sep">——</span>
+          <span class="fmt-chip">城市</span><span class="fmt-sep">——</span>
+          <span class="fmt-chip">州</span><span class="fmt-sep">——</span>
+          <span class="fmt-chip">邮编</span>
+        </div>
+        <div class="import-editor">
+          <textarea id="cardImportText" class="outlook-textarea" rows="6" spellcheck="false" placeholder="4111111111111111----12/27----123----ZHANG SAN----123 Main St----Springfield----IL----62704&#10;# 账单地址需与发卡行预留地址一致，否则容易被风控拒绝"></textarea>
+          <div class="import-editor-meta">
+            <span class="import-line-count" id="cardLineCount">已识别 <strong>0</strong> 条卡</span>
+            <button class="text-link-btn" id="cardClearInputBtn" type="button">清空输入</button>
+          </div>
+        </div>
+        <div class="import-result" id="cardImportResult" style="display:none;"></div>
+        <ul class="outlook-import-errors" id="cardImportErrors" style="display:none;"></ul>
+      </div>
+      <div class="modal-footer">
+        <button class="ghost-button" id="cardImportFileBtn">从 txt 文件导入</button>
+        <button class="primary-button" id="cardImportBtn">导入卡</button>
       </div>
     </div>
   </div>

@@ -60,6 +60,15 @@ app.whenReady().then(async () => {
   await win.webContents.executeJavaScript(`window.__setDesktopView('config')`);
   await capture(win, 'config');
 
+  // 银行卡池：列表页 + 导入卡模态框
+  await win.webContents.executeJavaScript(`window.__setDesktopView('cards')`);
+  await new Promise(resolve => setTimeout(resolve, 600));
+  await capture(win, 'cards');
+  await win.webContents.executeJavaScript(`document.querySelector('#openCardImportBtn').click()`);
+  await new Promise(resolve => setTimeout(resolve, 400));
+  await capture(win, 'cards-import-modal');
+  await win.webContents.executeJavaScript(`document.querySelector('#cardImportCloseBtn').click()`);
+
   // 接码配置页：默认 HeroSMS → 切换 Grizzly SMS → 切回 HeroSMS
   await win.webContents.executeJavaScript(`window.__setDesktopView('sms'); document.querySelector('#refreshSmsBtn').click()`);
   await new Promise(resolve => setTimeout(resolve, 600));

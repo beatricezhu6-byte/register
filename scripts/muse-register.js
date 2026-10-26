@@ -1,16 +1,21 @@
 /**
  * Muse（Meta Muse）注册器（生产版，由 probe-muse.js 流程化而来）
- * 流程：opcinbox 临时邮箱 → 6 位验证码 → 姓名生日 → 终态判定（地区闸 / 成功）
+ * 流程：opcinbox 临时邮箱 → 6 位验证码 → 姓名生日 → 终态判定（地区闸 / 成功）→ 绑卡（注册成功才走）
  * 用法：node scripts/muse-register.js --count=1 --mode=full|probe
- *   full  = 完整注册（消耗邮箱，落 muse-accounts.json）
+ *   full  = 完整注册（消耗邮箱，落 muse-accounts.json，成功后自动从卡池领卡绑卡）
  *   probe = 仅探测页面（不消耗邮箱，验证出口 IP 是否过地区闸）
  * 地区伪装：en-US + America/New_York（BrowserService locale/timezone，见 src/browserService.js）
+ * 代理轮换：一号一节点（Clash 美国节点组，见 src/proxyRotator.js）
+ * 银行卡池：消耗制，一张卡默认最多 9 次（config.museCardMaxUse 可改），用完自动停用；
+ *           卡信息存 payment-cards.json（gitignore），控制台「银行卡池」页导入
  * 已知限制：机房出口 IP 会被 Meta 地区闸拦（muse.ai/access 等候名单），需美国住宅 IP
  */
 const fs = require('fs');
 const path = require('path');
 const { BrowserService } = require('../src/browserService');
 const { MailProvider } = require('../src/mailProvider');
+const { ProxyRotator } = require('../src/proxyRotator');
+const { consumeCard, releaseCard } = require('../src/paymentCardPool');
 const config = require('../src/config');
 
 const SLEEP = (ms) => new Promise(r => setTimeout(r, ms));
@@ -72,6 +77,146 @@ function appendResult(record) {
     fs.writeFileSync(RESULT_FILE, JSON.stringify(list, null, 2), 'utf8');
 }
 
+// ---------- 绑卡（注册成功后的支付/订阅步骤，消耗制卡池） ----------
+
+/** 等待绑卡界面出现（最多 ~50 秒）；有"跳过"按钮先点掉 */
+async function waitCardForm(page, index) {
+    const UI_RX = /cc-number|cc-exp|cc-csc|card number|credit card|debit card|银行卡|信用卡|储蓄卡|payment method|add a card|绑定|订阅|subscribe|free trial|付款|支付/i;
+    for (let i = 0; i < 12; i++) {
+        const p = await dumpPage(page, `等绑卡页${i + 1}`).catch(() => null);
+        const inputHit = (p?.inputs || []).some(inp =>
+            UI_RX.test(`${inp.autocomplete || ''} ${inp.name || ''} ${inp.id || ''} ${inp.placeholder || ''} ${inp.ariaLabel || ''}`));
+        if (inputHit || UI_RX.test(p?.text || '')) return p;
+        // 试用/引导页可能有"跳过"，先跳过继续往下走
+        const clicked = await page.evaluate(() => {
+            const btns = Array.from(document.querySelectorAll('button, [role="button"], a'))
+                .filter(b => b.offsetParent !== null);
+            const skip = btns.find(b => /^(跳过|skip|以后再说|maybe later|not now|先不|暂不)/i.test((b.innerText || '').trim()));
+            if (skip) { skip.click(); return (skip.innerText || '').trim(); }
+            return null;
+        }).catch(() => null);
+        if (clicked) { log(`[${index}/${COUNT}] 点击跳过: ${clicked}`); await SLEEP(5000); continue; }
+        await SLEEP(4000);
+    }
+    return null;
+}
+
+/** 填卡：支付 iframe（Stripe 等）内字段 + 主页面账单字段 */
+async function fillCard(page, card) {
+    const pickRx = (inputs) => (rx) => inputs.find(i =>
+        rx.test(`${i.autocomplete || ''} ${i.name || ''} ${i.id || ''} ${i.placeholder || ''} ${i.getAttribute('aria-label') || ''}`));
+    // 1) iframe 内（Stripe Elements：卡号/有效期/安全码通常都在 iframe 里）
+    let iframeHit = false;
+    for (const frame of page.frames()) {
+        if (frame === page.mainFrame()) continue;
+        try {
+            const ok = await frame.evaluate((c) => {
+                const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+                const setVal = (el, val) => {
+                    el.focus(); el.click();
+                    setter.call(el, val);
+                    el.dispatchEvent(new Event('input', { bubbles: true }));
+                    el.dispatchEvent(new Event('change', { bubbles: true }));
+                };
+                const inputs = Array.from(document.querySelectorAll('input:not([type="hidden"])')).filter(i => i.offsetParent !== null);
+                if (!inputs.length) return false;
+                const pick = (rx) => inputs.find(i => rx.test(`${i.autocomplete || ''} ${i.name || ''} ${i.id || ''} ${i.placeholder || ''} ${i.getAttribute('aria-label') || ''}`));
+                let hit = false;
+                const num = pick(/cc-number|card.?number|卡号/i);
+                const exp = pick(/cc-exp|expir|有效期/i);
+                const cvc = pick(/cc-csc|cvc|cvv|安全码/i);
+                if (num) { setVal(num, c.number); hit = true; }
+                if (exp) { setVal(exp, c.expiry); hit = true; }
+                if (cvc) { setVal(cvc, c.cvv); hit = true; }
+                return hit;
+            }, card);
+            if (ok) iframeHit = true;
+        } catch (_) { /* iframe 可能正在导航，忽略 */ }
+    }
+    // 2) 主页面字段（持卡人姓名 / 账单地址等）
+    const mainHit = await page.evaluate(({ c, iframeHit: prior }) => {
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        const setVal = (el, val) => {
+            el.focus(); el.click();
+            setter.call(el, val);
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+        };
+        const inputs = Array.from(document.querySelectorAll('input:not([type="hidden"])')).filter(i => i.offsetParent !== null);
+        const pick = (rx) => inputs.find(i => rx.test(`${i.autocomplete || ''} ${i.name || ''} ${i.id || ''} ${i.placeholder || ''} ${i.getAttribute('aria-label') || ''}`));
+        let hit = prior;
+        const name = pick(/cc-name|cardholder|持卡人|name on card/i);
+        const street = pick(/address|street|街道|地址/i);
+        const city = pick(/city|城市/i);
+        const state = pick(/state|省|州/i);
+        const zip = pick(/postal|zip|邮编/i);
+        if (name) { setVal(name, c.name); hit = true; }
+        if (street) { setVal(street, c.street); hit = true; }
+        if (city) { setVal(city, c.city); hit = true; }
+        if (state) { setVal(state, c.state); hit = true; }
+        if (zip) { setVal(zip, c.zip); hit = true; }
+        return hit;
+    }, { c: card, iframeHit });
+    return iframeHit || mainHit;
+}
+
+/** 提交绑卡表单并判定结果：success / rejected / failed */
+async function submitCardForm(page, index) {
+    const clicked = await page.evaluate(() => {
+        const btns = Array.from(document.querySelectorAll('button, [role="button"]'))
+            .filter(b => b.offsetParent !== null);
+        const submit = btns.find(b => /^(订阅|subscribe|start|开始|continue|继续|确认|confirm|add card|save|支付|pay|绑定)/i.test((b.innerText || '').trim()));
+        (submit || btns[btns.length - 1])?.click();
+        return (submit?.innerText || '').trim() || '(点了最后一个按钮)';
+    }).catch(() => null);
+    if (clicked) log(`[${index}/${COUNT}] 绑卡提交: ${clicked}`);
+    await SLEEP(15000);
+    const p = await dumpPage(page, '绑卡后').catch(() => null);
+    const text = p?.text || '';
+    const url = p?.url || '';
+    if (/declined|拒绝|card was declined|invalid card|payment failed|支付失败|绑卡失败|错误|error/i.test(text)) {
+        return { status: 'rejected', error: text.substring(0, 120), url };
+    }
+    if (/home|welcome|dashboard|onboarding|订阅成功|已订阅|trial started|payment complete|绑卡成功/i.test(url + ' ' + text)) {
+        return { status: 'success', url };
+    }
+    return { status: 'failed', error: `未确认绑卡结果: ${url} | ${text.substring(0, 80)}`, url };
+}
+
+/** 完整绑卡步骤：领卡 → 填卡 → 提交 → 归还（失败/未用到不计次，被拒/用满才消耗） */
+async function runCardStep(page, index, shot) {
+    const card = consumeCard();
+    if (!card) {
+        log(`[${index}/${COUNT}] 卡池为空，跳过绑卡（请先在控制台「银行卡池」导入）`);
+        return { card: null, status: 'card_pool_empty' };
+    }
+    const last4 = String(card.number).slice(-4);
+    log(`[${index}/${COUNT}] 领卡: ****${last4}（第 ${card.useCount + 1}/${card.maxUse} 次）`);
+    try {
+        const cardPage = await waitCardForm(page, index);
+        if (!cardPage) {
+            releaseCard(card.id, 'failed', '未检测到绑卡界面');
+            log(`[${index}/${COUNT}] 未检测到绑卡界面，卡片已释放（不计次）`);
+            return { card: last4, status: 'card_skipped' };
+        }
+        const filled = await fillCard(page, card);
+        if (!filled) {
+            releaseCard(card.id, 'failed', '未找到可填写的卡字段');
+            log(`[${index}/${COUNT}] 未找到卡字段，卡片已释放（不计次）`);
+            return { card: last4, status: 'card_skipped' };
+        }
+        if (shot) await shot('card-filled').catch(() => {});
+        const result = await submitCardForm(page, index);
+        releaseCard(card.id, result.status, result.error || '');
+        log(`[${index}/${COUNT}] 绑卡结果: ${result.status}${result.error ? ' | ' + result.error : ''}`);
+        return { card: last4, status: 'card_' + result.status };
+    } catch (e) {
+        releaseCard(card.id, 'failed', e.message);
+        log(`[${index}/${COUNT}] 绑卡异常，卡片已释放（不计次）: ${e.message}`);
+        return { card: last4, status: 'card_error' };
+    }
+}
+
 async function runOne(index) {
     const proxy = config.proxyHost ? {
         host: config.proxyHost, port: config.proxyPort,
@@ -101,6 +246,16 @@ async function runOne(index) {
 
     const shot = (name) => browserService.screenshot(`muse-reg-${index}-${name}.png`).catch(() => {});
     const base = { index, mode: MODE, at: new Date().toISOString() };
+
+    // 一号一节点：启动前先把出口切到下一个美国节点（失败则沿用当前节点，不中断）
+    let node = null;
+    if (rotator) {
+        const r = await rotator.rotate();
+        node = r.ok ? r.node : null;
+        log(`[${index}/${COUNT}] 出口节点: ${r.ok ? r.node : '切换失败(' + r.status + ')，沿用当前节点'}`);
+        if (r.ok) await SLEEP(3000); // 等节点切换生效再开浏览器
+    }
+    base.node = node; // 记录该账号使用的出口节点（null = 未轮换/切换失败）
 
     await browserService.launch();
     try {
@@ -266,8 +421,13 @@ async function runOne(index) {
         const p4 = await dumpPage(browserService.page, '终态');
         const status = classifyFinal(p4);
         await shot('final');
-        appendResult({ ...base, email, status, finalUrl: p4?.url });
-        log(`[${index}/${COUNT}] 终态: ${status} | ${p4?.url} | ${p4?.text?.substring(0, 100)}`);
+        // 注册成功才走绑卡（地区闸/资料页未完都不碰卡池）
+        let cardStep = null;
+        if (status === 'success') {
+            cardStep = await runCardStep(browserService.page, index, shot);
+        }
+        appendResult({ ...base, email, status, finalUrl: p4?.url, card: cardStep });
+        log(`[${index}/${COUNT}] 终态: ${status} | ${p4?.url}${cardStep ? ` | 绑卡: ${cardStep.status}` : ''} | ${p4?.text?.substring(0, 100)}`);
         return status;
     } finally {
         await browserService.close().catch(() => {});
@@ -277,6 +437,19 @@ async function runOne(index) {
 (async () => {
     fs.mkdirSync(SHOT_DIR, { recursive: true });
     log(`模式=${MODE}，数量=${COUNT}，邮箱后端=${config.mailProvider}，结果文件=${RESULT_FILE}`);
+
+    // 代理轮换器（本机 Clash 多节点，一号一节点）；不可用时退化为单节点
+    let rotator = null;
+    try {
+        rotator = ProxyRotator.fromConfig(config);
+        if (rotator) {
+            await rotator.syncCursor();
+            log(`代理轮换已启用: ${rotator.nodes.length} 个美国节点，分组=${rotator.group}`);
+        }
+    } catch (e) {
+        log('代理轮换初始化失败，使用单节点: ' + e.message);
+    }
+
     const tally = {};
     for (let i = 1; i <= COUNT; i++) {
         try {

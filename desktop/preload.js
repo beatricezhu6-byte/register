@@ -20,6 +20,10 @@ contextBridge.exposeInMainWorld('desktopApi', {
   getOutlookMails: (email, limit = 50) => ipcRenderer.invoke('outlook:mails', { email, limit }),
   getAccounts: () => ipcRenderer.invoke('accounts:list'),
   pickOutlookFile: () => ipcRenderer.invoke('outlook:pick-file'),
+  importCards: (payload) => ipcRenderer.invoke('cards:import', payload),
+  getCards: () => ipcRenderer.invoke('cards:list'),
+  resetCard: (id) => ipcRenderer.invoke('cards:reset', { id }),
+  pickCardFile: () => ipcRenderer.invoke('cards:pick-file'),
   onRuntimeLog: (callback) => {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('runtime:log', listener);

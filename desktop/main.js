@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -6,6 +6,7 @@ const { createSmsProvider, getActiveSmsProviderType, getActiveSmsService, getAct
 const { MailProvider } = require('../src/mailProvider');
 const { normalizePhoneCountries, DEFAULT_PHONE_COUNTRIES } = require('../src/phoneCountryCatalog');
 const { OutlookPool, OutlookMailClient, isPlaceholderRefreshToken } = require('../src/outlookProvider');
+const paymentCardPool = require('../src/paymentCardPool');
 
 // Windows 控制台默认代码页为 GBK(936)，而 Electron 主进程的 console 输出是 UTF-8 字节，
 // 终端会按 GBK 解码，导致中文日志乱码。这里把控制台切换到 UTF-8 代码页，保证日志正常显示。
@@ -848,6 +849,73 @@ ipcMain.handle('accounts:list', async () => {
 ipcMain.handle('outlook:pick-file', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
     title: '选择卡密文件',
+    filters: [{ name: '文本文件', extensions: ['txt', 'text', 'csv'] }],
+    properties: ['openFile'],
+  });
+  if (result.canceled || !result.filePaths.length) return { ok: false, canceled: true };
+  return { ok: true, filePath: result.filePaths[0] };
+});
+
+// ===== 银行卡池（Muse 绑卡，消耗制：一卡默认最多 9 次） =====
+
+ipcMain.handle('cards:import', async (_event, incoming = {}) => {
+  try {
+    let text = String(incoming.text || '');
+    const filePath = String(incoming.filePath || '');
+    if (!text && filePath) {
+      if (!fs.existsSync(filePath)) return { ok: false, message: `文件不存在: ${filePath}` };
+      text = fs.readFileSync(filePath, 'utf8');
+    }
+    if (!text.trim()) return { ok: false, message: '卡内容为空' };
+    const maxUse = Number(incoming.maxUse) > 0 ? Number(incoming.maxUse) : paymentCardPool.DEFAULT_MAX_USE;
+    const result = paymentCardPool.importCards(text, maxUse);
+    return {
+      ok: result.errors.length === 0,
+      message: `导入完成：新增 ${result.added}，更新 ${result.updated}，失败 ${result.errors.length}（每卡上限 ${maxUse} 次）`,
+      added: result.added,
+      updated: result.updated,
+      failed: result.errors.length,
+      errors: result.errors.slice(0, 20),
+      stats: paymentCardPool.poolStats(),
+      cards: paymentCardPool.listCards(),
+    };
+  } catch (error) {
+    return summarizeError(error);
+  }
+});
+
+ipcMain.handle('cards:list', async () => {
+  try {
+    return { ok: true, cards: paymentCardPool.listCards(), stats: paymentCardPool.poolStats() };
+  } catch (error) {
+    return summarizeError(error);
+  }
+});
+
+ipcMain.handle('cards:reset', async (_event, incoming = {}) => {
+  try {
+    const id = String(incoming.id || '').trim();
+    if (!id) return { ok: false, message: '卡 ID 为空' };
+    const before = paymentCardPool.listCards().find(c => c.id === id);
+    if (!before) return { ok: false, message: `卡不存在: ${id}` };
+    const cards = paymentCardPool.listCards();
+    const stats = paymentCardPool.poolStats();
+    if (before.status === 'available') return { ok: true, message: `${before.masked} 已是可用状态`, cards, stats };
+    if (before.status === 'exhausted') {
+      return { ok: false, message: `${before.masked} 已用满（${before.useCount}/${before.maxUse} 次），受上限保护不可恢复`, cards, stats };
+    }
+    // 使用中（任务中断残留）/ 已拒绝 → 恢复为可用，不消耗次数
+    paymentCardPool.releaseCard(id, 'failed', '手动恢复为可用');
+    appendLog('system', `[Cards] 已恢复卡 ${before.masked} 为可用`);
+    return { ok: true, message: `已恢复 ${before.masked} 为可用`, cards: paymentCardPool.listCards(), stats: paymentCardPool.poolStats() };
+  } catch (error) {
+    return summarizeError(error);
+  }
+});
+
+ipcMain.handle('cards:pick-file', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: '选择银行卡文件',
     filters: [{ name: '文本文件', extensions: ['txt', 'text', 'csv'] }],
     properties: ['openFile'],
   });

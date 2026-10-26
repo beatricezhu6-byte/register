@@ -31,5 +31,10 @@
   "tokenOutputDir": "tokens",
   "tokenOutputDirs": [
     "tokens"
-  ]
+  ],
+  "museRotateProxy": true,
+  "museProxyGroup": "🐟漏网之鱼",
+  "museProxyNodes": [],
+  "museClashConfigDir": "",
+  "museCardMaxUse": 9
 }

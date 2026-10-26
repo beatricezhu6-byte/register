@@ -163,6 +163,7 @@ function setView(view) {
     config: ['Settings', '后台配置'],
     sms: ['SMS Config', '接码配置'],
     outlook: ['Outlook Pool', 'Outlook 邮箱池'],
+    cards: ['Card Pool', '银行卡池'],
     accounts: ['Accounts', '账号信息'],
     'token-status': ['Token Status', 'Token 状态'],
   };
@@ -171,6 +172,7 @@ function setView(view) {
   if (view === 'token-status') refreshTokenStatus().catch(error => console.warn(error));
   if (view === 'sms') refreshSmsOverview({ silent: true }).catch(error => console.warn(error));
   if (view === 'outlook') refreshOutlookAccounts({ silent: true }).catch(error => console.warn(error));
+  if (view === 'cards') refreshCards({ silent: true }).catch(error => console.warn(error));
   if (view === 'accounts') refreshAccounts({ silent: true }).catch(error => console.warn(error));
 }
 
@@ -670,6 +672,163 @@ async function handleOutlookAction(action, email) {
   }
 }
 
+// ===== 银行卡池（Muse 绑卡，消耗制） =====
+
+const CARD_STATUS_LABEL = {
+  available: '可用',
+  in_use: '使用中',
+  exhausted: '已用满',
+  rejected: '已拒绝',
+};
+
+function cardStatusBadge(status) {
+  const label = CARD_STATUS_LABEL[status] || status || '-';
+  const cls = status === 'available' ? 'ok' : (status === 'exhausted' || status === 'rejected') ? 'bad' : 'unknown';
+  return `<span class="token-badge ${cls}">${escapeHtml(label)}</span>`;
+}
+
+function updateCardsUi(result) {
+  const cards = result.cards || [];
+  const stats = result.stats || {};
+  $('#cardsAvailable').textContent = stats.available ?? 0;
+  $('#cardsInUse').textContent = stats.inUse ?? 0;
+  $('#cardsExhausted').textContent = stats.exhausted ?? 0;
+  $('#cardsRejected').textContent = stats.rejected ?? 0;
+  $('#cardsTotal').textContent = stats.total ?? cards.length;
+  const tbody = $('#cardsTable');
+  if (!cards.length) {
+    tbody.innerHTML = '<tr><td colspan="9">暂无数据，请先导入</td></tr>';
+    return;
+  }
+  tbody.innerHTML = cards.map(card => {
+    const importedAt = card.importedAt ? new Date(card.importedAt).toLocaleString('zh-CN') : '-';
+    const lastError = card.lastError ? escapeHtml(String(card.lastError).slice(0, 60)) : '-';
+    const canReset = card.status === 'in_use' || card.status === 'rejected';
+    return `<tr>
+      <td>${escapeHtml(card.masked)}</td>
+      <td>${escapeHtml(card.brand)}</td>
+      <td>${escapeHtml(card.expiry)}</td>
+      <td>${escapeHtml(card.name)}</td>
+      <td>${card.useCount}/${card.maxUse}</td>
+      <td>${cardStatusBadge(card.status)}</td>
+      <td class="outlook-error-cell">${lastError}</td>
+      <td>${escapeHtml(importedAt)}</td>
+      <td>${canReset ? `<button class="ghost-button small card-action" data-action="reset" data-id="${escapeHtml(card.id)}">恢复</button>` : '-'}</td>
+    </tr>`;
+  }).join('');
+}
+
+async function refreshCards({ silent = false } = {}) {
+  const result = await api.getCards();
+  if (!result.ok) {
+    if (!silent) toast(result.message || result.detail || '银行卡池获取失败');
+    return;
+  }
+  updateCardsUi(result);
+  if (!silent) toast('银行卡池已刷新');
+}
+
+// ===== 导入卡模态框 =====
+
+function openCardImportModal() {
+  $('#cardImportModal').hidden = false;
+  $('#cardImportText').focus();
+  updateCardLineCount();
+}
+
+function closeCardImportModal() {
+  $('#cardImportModal').hidden = true;
+}
+
+function updateCardLineCount() {
+  const text = $('#cardImportText').value;
+  const lines = text.split(/\r?\n/).filter(line => {
+    const trimmed = line.trim();
+    return trimmed && !trimmed.startsWith('#') && trimmed.includes('----');
+  });
+  const counter = $('#cardLineCount');
+  if (counter) counter.innerHTML = `已识别 <strong>${lines.length}</strong> 条卡`;
+  return lines.length;
+}
+
+async function importCardsFromText() {
+  const text = $('#cardImportText').value;
+  if (!text.trim()) {
+    toast('请先粘贴卡内容或选择 txt 文件');
+    return;
+  }
+  const btn = $('#cardImportBtn');
+  btn.disabled = true;
+  const resultLine = $('#cardImportResult');
+  const errorsList = $('#cardImportErrors');
+  try {
+    const result = await api.importCards({ text });
+    resultLine.style.display = 'block';
+    resultLine.textContent = result.message || '导入完成';
+    resultLine.classList.toggle('bad', !result.ok);
+    if (Array.isArray(result.errors) && result.errors.length) {
+      errorsList.style.display = 'block';
+      errorsList.innerHTML = result.errors.map(err => `<li>${escapeHtml(err)}</li>`).join('');
+    } else {
+      errorsList.style.display = 'none';
+      errorsList.innerHTML = '';
+    }
+    if (result.cards) updateCardsUi(result);
+    else await refreshCards({ silent: true });
+    toast(result.message || '导入完成');
+    if (result.ok) {
+      $('#cardImportText').value = '';
+      updateCardLineCount();
+      setTimeout(closeCardImportModal, 1200);
+    }
+  } catch (error) {
+    toast(error.message || '导入失败');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function importCardsFromFile() {
+  const picked = await api.pickCardFile();
+  if (!picked.ok) return;
+  try {
+    const result = await api.importCards({ filePath: picked.filePath });
+    const resultLine = $('#cardImportResult');
+    const errorsList = $('#cardImportErrors');
+    resultLine.style.display = 'block';
+    resultLine.textContent = `${picked.filePath} → ${result.message || '导入完成'}`;
+    resultLine.classList.toggle('bad', !result.ok);
+    if (Array.isArray(result.errors) && result.errors.length) {
+      errorsList.style.display = 'block';
+      errorsList.innerHTML = result.errors.map(err => `<li>${escapeHtml(err)}</li>`).join('');
+    } else {
+      errorsList.style.display = 'none';
+      errorsList.innerHTML = '';
+    }
+    if (result.cards) updateCardsUi(result);
+    else await refreshCards({ silent: true });
+    toast(result.message || '导入完成');
+    if (result.ok) setTimeout(closeCardImportModal, 1200);
+  } catch (error) {
+    toast(error.message || '文件导入失败');
+  }
+}
+
+async function handleCardAction(action, id) {
+  const buttons = $$('.card-action');
+  buttons.forEach(btn => { btn.disabled = true; });
+  try {
+    const result = await api.resetCard(id);
+    toast(result.message || (result.ok ? '操作成功' : '操作失败'));
+    if (result.cards) updateCardsUi(result);
+    else await refreshCards({ silent: true });
+  } catch (error) {
+    toast(error.message || '操作失败');
+  } finally {
+    buttons.forEach(btn => { btn.disabled = false; });
+  }
+}
+
 // ===== Outlook 邮箱详情模态框（邮箱池 / 账号信息共用） =====
 
 let currentOutlookDetail = null;
@@ -1047,6 +1206,29 @@ function bindEvents() {
     if (!button || button.disabled) return;
     handleOutlookAction(button.dataset.action, button.dataset.email).catch(error => console.warn(error));
   });
+  // 银行卡池
+  $('#refreshCardsBtn').addEventListener('click', () => refreshCards());
+  $('#openCardImportBtn').addEventListener('click', openCardImportModal);
+  $('#cardImportBtn').addEventListener('click', importCardsFromText);
+  $('#cardImportFileBtn').addEventListener('click', importCardsFromFile);
+  $('#cardImportCloseBtn').addEventListener('click', closeCardImportModal);
+  $('#cardImportModal').addEventListener('click', (event) => {
+    if (event.target === $('#cardImportModal')) closeCardImportModal();
+  });
+  $('#cardImportText').addEventListener('input', updateCardLineCount);
+  $('#cardClearInputBtn').addEventListener('click', () => {
+    $('#cardImportText').value = '';
+    updateCardLineCount();
+    $('#cardImportResult').style.display = 'none';
+    $('#cardImportResult').classList.remove('bad');
+    $('#cardImportErrors').style.display = 'none';
+    $('#cardImportErrors').innerHTML = '';
+  });
+  $('#cardsTable').addEventListener('click', (event) => {
+    const button = event.target.closest('.card-action');
+    if (!button || button.disabled) return;
+    handleCardAction(button.dataset.action, button.dataset.id).catch(error => console.warn(error));
+  });
   // 账号信息
   $('#refreshAccountsBtn').addEventListener('click', () => refreshAccounts());
   $('#accountsTable').addEventListener('click', (event) => {
@@ -1073,7 +1255,8 @@ function bindEvents() {
 
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
-    if (!$('#outlookMailsModal').hidden) closeOutlookMailsModal();
+    if (!$('#cardImportModal').hidden) closeCardImportModal();
+    else if (!$('#outlookMailsModal').hidden) closeOutlookMailsModal();
     else if (!$('#outlookDetailModal').hidden) closeOutlookDetailModal();
     else if (!$('#outlookImportModal').hidden) closeOutlookImportModal();
   });
@@ -1109,7 +1292,7 @@ window.__setDesktopView = setView;
 async function boot() {
   bindEvents();
   await refreshSummary();
-  const initialView = ['console', 'config', 'sms', 'outlook', 'accounts', 'token-status'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'console';
+  const initialView = ['console', 'config', 'sms', 'outlook', 'cards', 'accounts', 'token-status'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'console';
   setView(initialView);
   await refreshTokenStatus({ silent: true });
   state.tokenStatusTimer = setInterval(() => {

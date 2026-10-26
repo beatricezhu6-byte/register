@@ -22,6 +22,9 @@ config.server.json
 # Outlook 邮箱池（含真实凭据）
 outlook-accounts.json
 
+# 银行卡池（含真实卡号，绝不入库）
+payment-cards.json
+
 # 编辑器 / 系统
 .DS_Store
 Thumbs.db
