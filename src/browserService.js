@@ -26,6 +26,9 @@ class BrowserService {
             userDataDir: (browserOptions.userDataDir !== undefined ? browserOptions.userDataDir : (config.browserUserDataDir || '')) ? path.resolve(browserOptions.userDataDir !== undefined ? browserOptions.userDataDir : (config.browserUserDataDir || '')) : '',
             incognito: browserOptions.incognito ?? config.browserIncognito ?? true,
             clearChatGptSession: browserOptions.clearChatGptSession ?? config.browserClearChatGptSession ?? false,
+            // 地区伪装：locale 控制 --lang/Accept-Language/navigator.language，timezone 覆盖 CDP 时区
+            locale: browserOptions.locale || 'zh-CN',
+            timezone: browserOptions.timezone || '',
         };
         this.effectiveUserDataDir = '';
     }
@@ -60,7 +63,7 @@ class BrowserService {
             headless: false,
             turnstile: true,
             disableXvfb: process.platform === 'linux' && !!process.env.DISPLAY,
-            args: ['--no-sandbox', '--disable-gpu', '--lang=zh-CN', '--new-window'],
+            args: ['--no-sandbox', '--disable-gpu', `--lang=${this.browserOptions.locale}`, '--new-window'],
         };
         if (this.browserOptions.incognito) {
             connectOptions.args.push('--incognito');
@@ -115,17 +118,30 @@ class BrowserService {
         this.page = targetPage;
         await targetPage.bringToFront();
         await targetPage.setViewport({ width: 1280, height: 900 });
+        const locale = this.browserOptions.locale || 'zh-CN';
         await targetPage.setExtraHTTPHeaders({
-            'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+            'Accept-Language': locale === 'zh-CN' ? 'zh-CN,zh;q=0.9,en;q=0.8' : `${locale},en;q=0.9`,
         });
+        // 地区伪装：必须先注册 locale 载体钩子、再注册读取方（顺序关键，反则首屏取空值回退中文）
+        if (locale !== 'zh-CN') {
+            await targetPage.evaluateOnNewDocument((loc) => {
+                window.__museLocale = loc;
+            }, locale);
+        }
         await targetPage.evaluateOnNewDocument(() => {
+            const loc = window.__museLocale || 'zh-CN';
             Object.defineProperty(navigator, 'language', {
-                get: () => 'zh-CN',
+                get: () => loc,
             });
             Object.defineProperty(navigator, 'languages', {
-                get: () => ['zh-CN', 'zh', 'en-US', 'en'],
+                get: () => loc === 'zh-CN' ? ['zh-CN', 'zh', 'en-US', 'en'] : [loc, 'en'],
             });
         });
+        // 时区覆盖（CDP emulateTimezone，Intl/Date 均生效）
+        if (this.browserOptions.timezone) {
+            await targetPage.emulateTimezone(this.browserOptions.timezone);
+            console.log(`[Browser] 时区伪装: ${this.browserOptions.timezone}`);
+        }
         console.log('[Browser] 独立浏览器已启动 (1280x900)');
         } catch (error) {
             if (this.effectiveUserDataDir) {

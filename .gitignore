@@ -4,6 +4,7 @@ node_modules/
 # 运行时产物：token / 账号 / 日志 / 浏览器 profile
 tokens/
 accounts.json
+muse-accounts.json
 username.json
 shibai.json
 token-status.json

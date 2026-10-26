@@ -39,6 +39,7 @@
           <h2 id="viewTitle">控制台</h2>
         </div>
         <div class="top-actions">
+          <span class="status-pill" id="statusPill">空闲</span>
           <button class="ghost-button" id="openFolderBtn">打开项目目录</button>
           <button class="ghost-button" id="refreshBtn">刷新</button>
         </div>
@@ -46,46 +47,78 @@
 
       <section class="view active" id="view-console">
         <div class="console-layout">
-          <div class="run-panel surface-panel">
-            <div class="panel-heading">
-              <div>
-                <h3>单任务运行</h3>
-                <p>固定一次只跑一个任务，沿用当前副本的 index.js 流程。</p>
+          <div class="run-boards">
+            <!-- OpenAI / ChatGPT 注册板块 -->
+            <div class="run-panel surface-panel" data-platform="openai">
+              <div class="panel-heading">
+                <div>
+                  <h3>OpenAI / ChatGPT 注册</h3>
+                  <p>手机号或邮箱注册 OpenAI 账号并获取 Token，沿用 index.js 流程。</p>
+                </div>
+                <div class="heading-side">
+                  <span class="provider-chip" id="smsProviderChip" title="当前接码服务商">HeroSMS</span>
+                </div>
               </div>
-              <div class="heading-side">
-                <span class="provider-chip" id="smsProviderChip" title="当前接码服务商">HeroSMS</span>
-                <span class="status-pill" id="statusPill">空闲</span>
+              <div class="run-grid">
+                <label>运行模式
+                  <select id="runMode">
+                    <option value="full">完整流程（手机号注册 + 绑定邮箱 + Token）</option>
+                    <option value="phone">仅手机号获取 Token（不绑定邮箱）</option>
+                    <option value="email">邮箱注册（域名邮箱库存）</option>
+                    <option value="phase2">阶段2 绑定邮箱</option>
+                    <option value="phase3">阶段3 获取 Token</option>
+                    <option value="phase8">Phase8 批量补 Token</option>
+                  </select>
+                </label>
+                <label>国家
+                  <select id="runCountry"></select>
+                </label>
+
+                <label>新增 Token 数量
+                  <input id="targetTokenCount" type="number" min="1" max="100" step="1" value="1" />
+                </label>
+                <label class="check-row">
+                  <input id="stopAfterPhase2" type="checkbox" />
+                  <span>阶段2 完成后停止</span>
+                </label>
+              </div>
+              <div class="button-row">
+                <button class="primary-button" id="startBtn">开始任务</button>
+                <button class="danger-button" id="stopBtn" disabled>停止任务</button>
+                <button class="ghost-button" id="openTokenDirBtn" type="button">Token 目录</button>
+                <button class="ghost-button" id="resetStatsBtn" type="button">统计归零</button>
               </div>
             </div>
-            <div class="run-grid">
-              <label>运行模式
-                <select id="runMode">
-                  <option value="full">完整流程（手机号注册 + 绑定邮箱 + Token）</option>
-                  <option value="phone">仅手机号获取 Token（不绑定邮箱）</option>
-                  <option value="email">邮箱注册（域名邮箱库存）</option>
-                  <option value="phase2">阶段2 绑定邮箱</option>
-                  <option value="phase3">阶段3 获取 Token</option>
-                  <option value="phase8">Phase8 批量补 Token</option>
-                </select>
-              </label>
-              <label>国家
-                <select id="runCountry"></select>
-              </label>
-              
-              <label>新增 Token 数量
-                <input id="targetTokenCount" type="number" min="1" max="100" step="1" value="1" />
-              </label>
-              <label class="check-row">
-                <input id="stopAfterPhase2" type="checkbox" />
-                <span>阶段2 完成后停止</span>
-              </label>
+
+            <!-- Muse（Meta）注册板块 -->
+            <div class="run-panel surface-panel" data-platform="muse">
+              <div class="panel-heading">
+                <div>
+                  <h3>Muse（Meta）注册</h3>
+                  <p>临时邮箱注册 Meta Muse 账号：邮箱 → 6 位验证码 → 姓名生日。</p>
+                </div>
+                <div class="heading-side">
+                  <span class="provider-chip" title="浏览器地区伪装">en-US · 美东时区</span>
+                </div>
+              </div>
+              <div class="run-grid">
+                <label>运行模式
+                  <select id="museRunMode">
+                    <option value="full">完整注册（邮箱 + 验证码 + 姓名生日）</option>
+                    <option value="probe">仅探测页面（不消耗邮箱）</option>
+                  </select>
+                </label>
+                <label>新增账号数量
+                  <input id="museTargetCount" type="number" min="1" max="100" step="1" value="1" />
+                </label>
+              </div>
+              <p class="board-note">地区闸锁定美国/加拿大：机房出口 IP 会被判「不在你的国家或地区开放」落等候名单，需美国住宅 IP 才能建成账号；每个账号的终态会记录在 muse-accounts.json。</p>
+              <div class="button-row">
+                <button class="primary-button" id="museStartBtn">开始任务</button>
+                <button class="danger-button" id="museStopBtn" disabled>停止任务</button>
+              </div>
             </div>
-            <div class="button-row">
-              <button class="primary-button" id="startBtn">开始任务</button>
-              <button class="danger-button" id="stopBtn" disabled>停止任务</button>
-              <button class="ghost-button" id="openTokenDirBtn" type="button">Token 目录</button>
-              <button class="ghost-button" id="resetStatsBtn" type="button">统计归零</button>
-            </div>          </div>
+          </div>
 
           <div class="metric-strip">
             <div><span>账号记录</span><strong id="accountCount">0</strong></div>

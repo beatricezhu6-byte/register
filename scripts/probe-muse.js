@@ -55,12 +55,15 @@ const pretty = (obj) => JSON.stringify(obj, null, 1);
     fs.mkdirSync(shotDir, { recursive: true });
 
     // 独立 profile，避免污染 ChatGPT 主 profile
+    // 地区伪装：美式环境（en-US + 美东时区），应对 muse.ai 地区闸（锁美加）
     const userDataDir = 'browser-profile-muse';
     const browserService = new BrowserService(proxy, {
         useChrome: config.useChrome,
         chromePath: config.chromePath,
         userDataDir,
         incognito: true,
+        locale: 'en-US',
+        timezone: 'America/New_York',
     });
 
     const mailProvider = new MailProvider({
@@ -211,7 +214,7 @@ const pretty = (obj) => JSON.stringify(obj, null, 1);
                         await browserService.screenshot('probe3-muse-after-confirm.png').catch(() => {});
 
                         // ===== 第 6 步：姓名 + 生日 + 确认（完成账户创建）=====
-                        if (/完成账户创建|birthday|生日/i.test(p3?.text || '') || (p3?.inputs || []).some(i => /given-name|family-name/.test(i.autocomplete || ''))) {
+                        if (/完成账户创建|生日|birthday|create your account|finish/i.test(p3?.text || '') || (p3?.inputs || []).some(i => /given-name|family-name/.test(i.autocomplete || ''))) {
                             console.log('[探针3] 进入「完成账户创建」步骤');
                             const { generateRandomName } = require('../src/randomIdentity');
                             const [first, last] = generateRandomName().split(' ');
@@ -262,7 +265,8 @@ const pretty = (obj) => JSON.stringify(obj, null, 1);
                                 await SLEEP(800);
                             };
                             await pickDropdown('^\\d{4}$', '^1990$');
-                            await pickDropdown('\\d+\\s*月', '^5\\s*月$');
+                            // 月份下拉双语匹配：英文界面显示 January~December，中文界面显示 X月
+                            await pickDropdown('(月|January|February|March|April|May|June|July|August|September|October|November|December)', '^(May|5\\s*月)$');
                             await pickDropdown('^\\d{1,2}$', '^15$');
                             await browserService.screenshot('probe3-muse-profile-filled.png').catch(() => {});
 

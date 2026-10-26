@@ -858,6 +858,13 @@ ipcMain.handle('outlook:pick-file', async () => {
 ipcMain.handle('runtime:start', async (_event, options = {}) => {
   if (activeRun) return { ok: false, message: '已有任务正在运行，请先停止或等待完成' };
   const config = safeConfig(readJson(configPath, {}));
+
+  // 平台路由：muse 走 scripts/muse-register.js，其余（默认 openai）走 index.js
+  const platform = String(options.platform || 'openai').toLowerCase();
+  if (platform === 'muse') {
+    return startMuseRun(config, options);
+  }
+
   const mode = String(options.mode || 'full');
   const issues = validateConfig(config, mode);
   if (issues.length) return { ok: false, message: issues.join('；') };
@@ -908,6 +915,37 @@ ipcMain.handle('runtime:stop', async () => {
   appendLog('system', `已发送停止信号，PID=${pid}`);
   return { ok: true };
 });
+
+// Muse（Meta）注册任务：复用邮箱校验（outlook / opcinbox 消耗制），spawn scripts/muse-register.js
+function startMuseRun(config, options = {}) {
+  const issues = validateConfig(config, 'email');
+  if (issues.length) return { ok: false, message: issues.join('；') };
+  const count = Math.max(1, Math.min(100, Math.floor(Number(options.targetCount || 1) || 1)));
+  const mode = String(options.mode || 'full') === 'probe' ? 'probe' : 'full';
+  const args = ['scripts/muse-register.js', `--count=${count}`, `--mode=${mode}`];
+
+  lastLogLines = [];
+  runStartedAt = Date.now();
+  activeRun = spawn(getNodeCommand(), args, { cwd: projectRoot, env: { ...process.env, FORCE_COLOR: '0' }, windowsHide: false });
+  const pid = activeRun.pid;
+  appendLog('system', `Muse 注册任务已启动，PID=${pid}，模式=${mode}，目标=${count}`);
+  activeRun.stdout.on('data', data => appendLog('stdout', data.toString('utf8')));
+  activeRun.stderr.on('data', data => appendLog('stderr', data.toString('utf8')));
+  activeRun.on('error', error => {
+    appendLog('system', `启动失败: ${error.message}`);
+    emit('runtime:state', { isRunning: false, exitCode: null, message: error.message });
+    activeRun = null;
+  });
+  activeRun.on('close', code => {
+    const durationMs = runStartedAt ? Date.now() - runStartedAt : 0;
+    appendLog('system', `Muse 任务结束，退出码=${code}，耗时=${Math.round(durationMs / 1000)}s`);
+    activeRun = null;
+    runStartedAt = null;
+    emit('runtime:state', { isRunning: false, exitCode: code, durationMs });
+  });
+  emit('runtime:state', { isRunning: true, pid });
+  return { ok: true, pid };
+}
 
 
 

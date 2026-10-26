@@ -180,8 +180,13 @@ function updateRunState(running) {
   $('#runStateText').textContent = running ? '运行中' : '未运行';
   $('#statusPill').textContent = running ? '运行中' : '空闲';
   $('#statusPill').classList.toggle('running', running);
+  // 全局只有一个任务在跑：两个板块的开始/停止按钮联动
   $('#startBtn').disabled = running;
   $('#stopBtn').disabled = !running;
+  const museStartBtn = $('#museStartBtn');
+  if (museStartBtn) museStartBtn.disabled = running;
+  const museStopBtn = $('#museStopBtn');
+  if (museStopBtn) museStopBtn.disabled = !running;
   scheduleLiveRefresh(running);
 }
 
@@ -942,6 +947,25 @@ async function stopRun() {
   toast(result.message || '已请求停止任务');
 }
 
+function getMuseTargetCount() {
+  const input = document.querySelector('#museTargetCount');
+  const raw = Number(input?.value || 1);
+  if (!Number.isFinite(raw)) return 1;
+  return Math.max(1, Math.min(100, Math.floor(raw)));
+}
+
+async function startMuseRun() {
+  const mode = document.querySelector('#museRunMode').value;
+  const targetCount = getMuseTargetCount();
+  const result = await api.startRun({ platform: 'muse', mode, targetCount });
+  if (!result.ok) {
+    toast(result.message || 'Muse 任务启动失败');
+    return;
+  }
+  updateRunState(true);
+  toast(`Muse 任务已启动，PID=${result.pid}，目标账号=${targetCount}`);
+}
+
 async function openTokenDir() {
   const result = await api.openTokenDir();
   if (result.ok) toast('Token 目录已打开');
@@ -974,6 +998,10 @@ function bindEvents() {
     updateRunModeUi();
   }
   $('#stopBtn').addEventListener('click', stopRun);
+  const museStartBtn = $('#museStartBtn');
+  if (museStartBtn) museStartBtn.addEventListener('click', startMuseRun);
+  const museStopBtn = $('#museStopBtn');
+  if (museStopBtn) museStopBtn.addEventListener('click', stopRun);
   const tokenDirBtn = $('#openTokenDirBtn');
   if (tokenDirBtn) tokenDirBtn.addEventListener('click', openTokenDir);
   const resetStatsBtn = $('#resetStatsBtn');
