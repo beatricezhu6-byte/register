@@ -9,6 +9,9 @@ username.json
 shibai.json
 token-status.json
 desktop-stats-baseline.json
+gpt-register.db
+gpt-register.db-wal
+gpt-register.db-shm
 logs/
 browser-profile/
 browser-profile-*/

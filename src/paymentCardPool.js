@@ -1,17 +1,15 @@
 /**
- * 银行卡池（Muse 绑卡用）
- * - 单文件真源 payment-cards.json（gitignore，绝不入库）
- * - 消耗制：一张卡默认最多用 9 次（museCardMaxUse 可配），用完自动标记 exhausted
+ * 银行卡池（Muse 绑卡用）——存储层已迁到 SQLite（src/store/cardStore.js）
+ * - 真源 = gpt-register.db 的 cards 表（WAL + busy_timeout，跨进程并发安全）
+ * - payment-cards.json 降级为镜像：每次变更原子重写，桌面 UI / 人肉查看零改动
+ * - 消耗制：一张卡默认最多用 9 次（museCardMaxUse 可改），用完自动标记 exhausted
  * - 状态机：available → in_use → available(失败回滚) / exhausted(成功且达上限) / rejected(卡被拒)
+ * - 领卡原子化：UPDATE 带 status 条件 + changes 校验，并发抢不走同一张（JSON 时代的竞态在此根除）
  * - 列表输出一律脱敏（只给后四位 + 品牌），全量卡号仅 consume 内部返回
  */
-const fs = require('fs');
-const path = require('path');
+const cardStore = require('./store/cardStore');
 
-// 打包版 asar 只读：卡池落 GPT_REGISTER_DATA_DIR（userData），开发模式仍为项目根
-const DATA_DIR = process.env.GPT_REGISTER_DATA_DIR ? path.resolve(process.env.GPT_REGISTER_DATA_DIR) : path.resolve(__dirname, '..');
-const POOL_FILE = path.join(DATA_DIR, 'payment-cards.json');
-const DEFAULT_MAX_USE = 9;
+const DEFAULT_MAX_USE = cardStore.DEFAULT_MAX_USE;
 
 function detectBrand(number) {
     if (/^4/.test(number)) return 'Visa';
@@ -59,20 +57,6 @@ function parseLine(line, maxUse) {
     };
 }
 
-function loadPool() {
-    try {
-        if (fs.existsSync(POOL_FILE)) {
-            const list = JSON.parse(fs.readFileSync(POOL_FILE, 'utf8'));
-            if (Array.isArray(list)) return list;
-        }
-    } catch (_) { /* 损坏则重置 */ }
-    return [];
-}
-
-function savePool(list) {
-    fs.writeFileSync(POOL_FILE, JSON.stringify(list, null, 2), 'utf8');
-}
-
 /** 脱敏视图（给 UI/日志） */
 function publicView(card) {
     return {
@@ -93,10 +77,9 @@ function publicView(card) {
 /** 导入多行文本，返回 { added, updated, skipped, errors } */
 function importCards(text, maxUse = DEFAULT_MAX_USE) {
     const lines = String(text || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-    const pool = loadPool();
-    const byNumber = new Map(pool.map(c => [c.number, c]));
     const result = { added: 0, updated: 0, errors: [] };
     const now = new Date().toISOString();
+    const batch = [];
 
     lines.forEach((line, idx) => {
         if (line.startsWith('#')) return;
@@ -105,41 +88,26 @@ function importCards(text, maxUse = DEFAULT_MAX_USE) {
             result.errors.push(`第 ${idx + 1} 行: ${parsed.error}`);
             return;
         }
-        const existing = byNumber.get(parsed.card.number);
-        if (existing) {
-            // 重复卡号仅更新凭据，保留用量统计
-            Object.assign(existing, parsed.card, { updatedAt: now, lastError: '' });
-            result.updated++;
-        } else {
-            const card = {
-                id: 'card_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-                ...parsed.card,
-                status: 'available',
-                useCount: 0,
-                maxUse: parsed.maxUse,
-                lastError: '',
-                importedAt: now,
-                updatedAt: now,
-            };
-            pool.push(card);
-            byNumber.set(card.number, card);
-            result.added++;
-        }
+        batch.push({
+            id: 'card_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6) + '_' + idx,
+            ...parsed.card,
+            maxUse: parsed.maxUse,
+            importedAt: now,
+            updatedAt: now,
+        });
     });
 
-    savePool(pool);
+    if (batch.length > 0) {
+        const { added, updated } = cardStore.upsertCards(batch);
+        result.added = added;
+        result.updated = updated;
+    }
     return result;
 }
 
-/** 领一张可用卡（available 且未达上限），置 in_use；没有则返回 null */
+/** 领一张可用卡（available 且未达上限），置 in_use；没有则返回 null。并发安全。 */
 function consumeCard() {
-    const pool = loadPool();
-    const card = pool.find(c => c.status === 'available' && c.useCount < (c.maxUse || DEFAULT_MAX_USE));
-    if (!card) return null;
-    card.status = 'in_use';
-    card.updatedAt = new Date().toISOString();
-    savePool(pool);
-    return card; // 完整信息，仅内部流转用
+    return cardStore.consumeCard(); // 完整信息，仅内部流转用
 }
 
 /**
@@ -149,43 +117,24 @@ function consumeCard() {
  *         'rejected'（卡被商户拒，转 rejected 并记原因）
  */
 function releaseCard(id, result, error = '') {
-    const pool = loadPool();
-    const card = pool.find(c => c.id === id);
-    if (!card) return { ok: false, error: '卡不存在' };
-    const now = new Date().toISOString();
-    if (result === 'success') {
-        card.useCount += 1;
-        card.lastError = '';
-        card.status = card.useCount >= (card.maxUse || DEFAULT_MAX_USE) ? 'exhausted' : 'available';
-    } else if (result === 'rejected') {
-        card.status = 'rejected';
-        card.lastError = String(error || '卡被拒绝').substring(0, 200);
-    } else {
-        card.status = 'available'; // 失败回滚，不计次
-        if (error) card.lastError = String(error).substring(0, 200);
-    }
-    card.updatedAt = now;
-    savePool(pool);
-    return { ok: true, status: card.status, useCount: card.useCount };
+    return cardStore.releaseCard(id, result, error);
+}
+
+/** 重置一张卡（UI 按钮）：清用量回 available */
+function resetCard(id) {
+    return cardStore.resetCard(id);
 }
 
 function listCards() {
-    return loadPool().map(publicView);
+    return cardStore.listAll().map(publicView);
 }
 
 function poolStats() {
-    const pool = loadPool();
-    return {
-        total: pool.length,
-        available: pool.filter(c => c.status === 'available' && c.useCount < (c.maxUse || DEFAULT_MAX_USE)).length,
-        inUse: pool.filter(c => c.status === 'in_use').length,
-        exhausted: pool.filter(c => c.status === 'exhausted').length,
-        rejected: pool.filter(c => c.status === 'rejected').length,
-    };
+    return cardStore.stats();
 }
 
 module.exports = {
-    POOL_FILE, DEFAULT_MAX_USE,
+    POOL_FILE: cardStore.JSON_FILE, DEFAULT_MAX_USE,
     detectBrand, mask, parseLine,
-    importCards, consumeCard, releaseCard, listCards, poolStats,
+    importCards, consumeCard, releaseCard, resetCard, listCards, poolStats,
 };

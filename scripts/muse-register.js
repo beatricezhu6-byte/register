@@ -387,14 +387,23 @@ function classifyFinal(p) {
     return 'success';
 }
 
+// 账号记录落 SQLite（真源）+ muse-accounts.json 镜像（原子写），跨进程并发不丢记录
+const { append: appendAccountRecord } = require('../src/store/museAccountStore');
+
 function appendResult(record) {
-    let list = [];
     try {
-        if (fs.existsSync(RESULT_FILE)) list = JSON.parse(fs.readFileSync(RESULT_FILE, 'utf8'));
-    } catch (_) { /* 文件损坏则重置 */ }
-    if (!Array.isArray(list)) list = [];
-    list.push(record);
-    fs.writeFileSync(RESULT_FILE, JSON.stringify(list, null, 2), 'utf8');
+        appendAccountRecord(record);
+    } catch (e) {
+        // DB 异常时退回 JSON 直写，保底不丢记录
+        log(`结果落库失败，退回 JSON 直写: ${e.message}`);
+        let list = [];
+        try {
+            if (fs.existsSync(RESULT_FILE)) list = JSON.parse(fs.readFileSync(RESULT_FILE, 'utf8'));
+        } catch (_) { /* 文件损坏则重置 */ }
+        if (!Array.isArray(list)) list = [];
+        list.push(record);
+        fs.writeFileSync(RESULT_FILE, JSON.stringify(list, null, 2), 'utf8');
+    }
 }
 
 // ---------- 绑卡（注册成功后的支付/订阅步骤，消耗制卡池） ----------
