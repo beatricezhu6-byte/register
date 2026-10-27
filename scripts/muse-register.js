@@ -1,18 +1,22 @@
 /**
  * Muse（Meta Muse）注册器（生产版，由 probe-muse.js 流程化而来）
- * 流程：opcinbox 临时邮箱 → 6 位验证码 → 姓名生日 → 终态判定（地区闸 / 成功）→ 兑换邀请码（仅成功）→ 绑卡（注册成功才走）
- * 用法：node scripts/muse-register.js --count=1 --mode=full|probe
- *   full  = 完整注册（消耗邮箱，落 muse-accounts.json，成功后自动兑换邀请码 + 从卡池领卡绑卡）
+ * 流程：
+ *   full  = opcinbox 临时邮箱 → 6 位验证码 → 姓名生日 → 终态判定（地区闸 / 成功）→ 兑换邀请码（仅成功）→ 绑卡（注册成功才走）
+ *   api   = 协议直注册（restart → send-otp → confirm-otp → frl_access_token），无浏览器、秒级；机房 IP 亦可建号
  *   probe = 仅探测页面（不消耗邮箱，验证出口 IP 是否过地区闸）
+ * 用法：node scripts/muse-register.js --count=1 --mode=full|api|probe
  * 邀请码：注册成功后自动走 Settings → General → Usage → Redeem invite code。
  *         想填哪个填哪个，优先级：--invite=码（控制台输入框）> config.museInviteCodes 码池轮换
  *         > config.museInviteCode 单码；都为空则跳过。每个账号用了哪个码记入 muse-accounts.json。
  *         48 小时兑换窗（从建号即开始计时），双方各得 10 亿 tokens，一号一码
+ * 邮箱状态机：OTP 已提交 = 账号已创建 → 邮箱标 used（markOpcSold），绝不再回池
+ *             （opcinbox 重复分配会导致第二次注册登录的是同一个老账号）
  * 地区伪装：en-US + America/New_York（BrowserService locale/timezone，见 src/browserService.js）
  * 代理轮换：一号一节点（Clash 美国节点组，见 src/proxyRotator.js）
  * 银行卡池：消耗制，一张卡默认最多 9 次（config.museCardMaxUse 可改），用完自动停用；
  *           卡信息存 payment-cards.json（gitignore），控制台「银行卡池」页导入
- * 已知限制：机房出口 IP 会被 Meta 地区闸拦（muse.ai/access 等候名单），需美国住宅 IP
+ * 已知限制：full 模式的浏览器终态会被 Meta 地区闸拦（muse.ai/access 等候名单）；
+ *           api 模式注册接口不受地区闸影响（机房 IP 可建号拿 token），但账号使用（聊天）仍可能受限
  */
 const fs = require('fs');
 const path = require('path');
@@ -35,7 +39,8 @@ function getArg(name, def) {
     return hit ? hit.slice(`--${name}=`.length) : def;
 }
 const COUNT = Math.max(1, Math.min(100, parseInt(getArg('count', '1'), 10) || 1));
-const MODE = getArg('mode', 'full') === 'probe' ? 'probe' : 'full';
+const MODE_RAW = getArg('mode', 'full');
+const MODE = ['full', 'probe', 'api'].includes(MODE_RAW) ? MODE_RAW : 'full';
 
 // ---------- 邀请码来源（优先级从高到低） ----------
 // 1) --invite=XXXXXX 命令行参数（控制台输入框/一次性指定，本批每个账号都填它）
@@ -64,6 +69,251 @@ function describeInviteStrategy() {
 }
 
 const log = (...args) => console.log('[Muse]', ...args);
+
+// ---------- API 协议直注册（restart→send-otp→confirm-otp，无浏览器秒级） ----------
+// 协议来源：第三方注册机真机抓包（2026-10-02），本仓 probe-muse-api.js 实测有效（2026-10-27，机房 IP 亦可建号）
+const API_BASE = 'https://muse.ai';
+const API_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+function apiCookieJar() {
+    const jar = new Map();
+    return {
+        store(resp) {
+            const setCookie = resp?.headers?.['set-cookie'];
+            if (Array.isArray(setCookie)) {
+                for (const c of setCookie) {
+                    const [pair] = String(c).split(';');
+                    const idx = pair.indexOf('=');
+                    if (idx > 0) jar.set(pair.slice(0, idx).trim(), pair.slice(idx + 1).trim());
+                }
+            }
+        },
+        header() { return [...jar.entries()].map(([k, v]) => `${k}=${v}`).join('; '); },
+        has: (k) => jar.has(k),
+    };
+}
+
+async function runApiRegistration(index, proxy, mailProvider, base, shot) {
+    const axios = require('axios');
+    const { HttpsProxyAgent } = require('https-proxy-agent');
+    const { randomUUID } = require('node:crypto');
+    const agent = proxy?.host ? new HttpsProxyAgent(`http://${proxy.host}:${proxy.port}`) : undefined;
+    const http = axios.create({ proxy: false, httpsAgent: agent, timeout: 30000 });
+    const jar = apiCookieJar();
+    const hatchId = randomUUID();
+    const headers = (extra = {}) => ({
+        'User-Agent': API_UA,
+        'Accept': '*/*',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'Content-Type': 'application/json',
+        'Origin': API_BASE,
+        'Referer': `${API_BASE}/join`,
+        'Sec-Fetch-Site': 'same-origin',
+        'Sec-Fetch-Mode': 'cors',
+        'Sec-Fetch-Dest': 'empty',
+        Cookie: jar.header(),
+        ...extra,
+    });
+    const body = (r) => (typeof r.data === 'string' ? safeJsonText(r.data) : (r.data || {}));
+
+    // 0) 邮箱（状态机：OTP 提交即标 used）
+    const created = await mailProvider.createAddress();
+    const email = created?.address || created?.email || String(created || '');
+    if (!email) throw new Error('邮箱创建失败');
+    log(`[${index}/${COUNT}] [API] 领取邮箱: ${email}`);
+    const markEmailUsed = async (note) => {
+        if (mailProvider.provider === 'opcinbox' && mailProvider.markOpcSold) {
+            try { await mailProvider.markOpcSold(email); }
+            catch (e) { log(`[${index}/${COUNT}] [API] 邮箱标记 used 失败（不阻断）: ${e.message}`); }
+        }
+    };
+
+    // 1) 预热 GET / 拿 datr
+    try {
+        const r = await http.get(`${API_BASE}/`, { headers: headers({ Accept: 'text/html,application/xhtml+xml,*/*', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'document' }) });
+        jar.store(r);
+        log(`[${index}/${COUNT}] [API] 预热 HTTP ${r.status} datr=${jar.has('datr')}`);
+    } catch (e) {
+        log(`[${index}/${COUNT}] [API] 预热失败（继续）: ${e.message}`);
+    }
+
+    // 2) restart → csrf
+    const rRestart = await http.post(`${API_BASE}/api/auth/native/restart`, {}, { headers: headers() });
+    jar.store(rRestart);
+    const restartData = body(rRestart);
+    const csrf = restartData.csrf_token || '';
+    if (!csrf) throw new Error(`restart 未返回 csrf_token: ${JSON.stringify(restartData).slice(0, 200)}`);
+    log(`[${index}/${COUNT}] [API] csrf 就绪 (HTTP ${rRestart.status})`);
+
+    // 3) 风控事件上报（失败不阻断）
+    const hatch = {
+        'X-Hatch-CSRF-Token': csrf,
+        'X-Hatch-Waterfall-Id': hatchId,
+        'X-Hatch-Caa-Reg-Entry-Point': 'login_home',
+    };
+    try { await http.post(`${API_BASE}/api/auth/caa-events`, { events: [{ type: 'page_view', path: '/join', ts: Date.now() }] }, { headers: headers(hatch) }); } catch { /* 忽略 */ }
+    try { await http.post(`${API_BASE}/api/falco`, { device: randomUUID(), events: [] }, { headers: headers(hatch) }); } catch { /* 忽略 */ }
+
+    // 4) send-otp
+    const rOtp = await http.post(`${API_BASE}/api/auth/native/send-otp`, { contact_point: email, region: 'US' }, { headers: headers(hatch) });
+    jar.store(rOtp);
+    const otpSent = body(rOtp);
+    log(`[${index}/${COUNT}] [API] send-otp HTTP ${rOtp.status} ${JSON.stringify(otpSent).slice(0, 120)}`);
+
+    // 5) 轮询 OTP（最多 120 秒）
+    let otp = '';
+    for (let i = 0; i < 24; i++) {
+        await SLEEP(5000);
+        try {
+            const mails = await mailProvider.getMailsByAddress(email, 5, 0);
+            const list = Array.isArray(mails) ? mails : (mails?.mails || mails?.data || []);
+            if (list.length > 0) {
+                otp = list[0]?.code || (list[0]?.body || '').match(/\b(\d{6})\b/)?.[1] || '';
+                if (otp) { log(`[${index}/${COUNT}] [API] 第 ${i + 1} 轮收到验证码`); break; }
+            }
+        } catch { /* 继续轮询 */ }
+    }
+    if (!otp) {
+        appendResult({ ...base, email, status: 'api_no_code', finalUrl: '' });
+        log(`[${index}/${COUNT}] [API] 120 秒未收到验证码，放弃`);
+        return 'api_no_code';
+    }
+
+    // 6) confirm-otp → frl_access_token 或 completion_required（真实 token 字段是 auth_meta_session.frl_access_token）
+    const rConfirm = await http.post(`${API_BASE}/api/auth/native/confirm-otp`, { otp_code: otp, remember_device: true }, { headers: headers(hatch) });
+    jar.store(rConfirm);
+    const confirmData = body(rConfirm);
+    const meta = confirmData.auth_meta_session || confirmData.data?.auth_meta_session || {};
+    let token = meta.frl_access_token || confirmData.access_token || confirmData.accessToken || '';
+    const accountId = meta.frl_account_id || '';
+
+    // 6b) completion_required：补姓名+生日（register-completion，CDP 抓包 2026-10-27 验证）
+    //     机房 IP 此步返回 403 registrationBlocked（与浏览器 access 页同一道闸），需美国住宅 IP
+    if (!token && (confirmData.registration_state === 'completion_required' || confirmData.requires_name)) {
+        log(`[${index}/${COUNT}] [API] 需补资料（姓名+生日），调 register-completion`);
+        // 随机身份（姓名随机 + 18-60 岁随机生日）
+        const nameParts = String(require('../src/randomIdentity').generateRandomName() || 'James Wilson').trim().split(/\s+/);
+        const first = nameParts[0] || 'James';
+        const last = nameParts.slice(1).join(' ') || 'Wilson';
+        const age = 18 + Math.floor(Math.random() * 43); // 18-60 岁
+        const month = String(1 + Math.floor(Math.random() * 12)).padStart(2, '0');
+        const day = String(1 + Math.floor(Math.random() * 28)).padStart(2, '0');
+        const dob = `${new Date().getFullYear() - age}-${month}-${day}`;
+        const tosVersion = 'ntm_create_account:default_v1_meta_account_v2+docs_v1';
+        try {
+            const rComplete = await http.post(`${API_BASE}/api/auth/native/register-completion`, {
+                date_of_birth: dob,
+                first_name: first,
+                last_name: last,
+                tos_content_version: tosVersion,
+            }, { headers: headers(hatch) });
+            jar.store(rComplete);
+            const completeData = body(rComplete);
+            const cMeta = completeData.auth_meta_session || completeData.data?.auth_meta_session || {};
+            token = cMeta.frl_access_token || completeData.access_token || completeData.accessToken || '';
+            if (token) {
+                log(`[${index}/${COUNT}] [API] 资料补完，注册成功！account_id=${cMeta.frl_account_id || accountId}`);
+            } else {
+                appendResult({ ...base, email, status: 'api_blocked', finalUrl: completeData.redirect_to || '', error: JSON.stringify(completeData).slice(0, 200), invite: null });
+                log(`[${index}/${COUNT}] [API] register-completion 被拦: ${JSON.stringify(completeData).slice(0, 200)}`);
+                await markEmailUsed(); // OTP 已提交，标 used 防复用
+                return 'api_blocked';
+            }
+        } catch (e) {
+            const errBody = JSON.stringify(e.response?.data || {}).slice(0, 200);
+            appendResult({ ...base, email, status: 'api_blocked', finalUrl: '', error: errBody || e.message, invite: null });
+            log(`[${index}/${COUNT}] [API] register-completion 异常: ${errBody || e.message}`);
+            await markEmailUsed();
+            return 'api_blocked';
+        }
+    }
+
+    if (!token) {
+        await markEmailUsed(); // OTP 已提交，账号可能已建，保险起见标 used
+        appendResult({ ...base, email, status: 'api_no_token', finalUrl: confirmData.redirect_to || '', invite: null });
+        log(`[${index}/${COUNT}] [API] confirm 未返回 token: ${JSON.stringify(confirmData).slice(0, 200)}`);
+        return 'api_no_token';
+    }
+    log(`[${index}/${COUNT}] [API] 注册成功！account_id=${accountId} token=${token.slice(0, 16)}...`);
+
+    // 7) 邮箱状态机：OTP 已提交 = 账号已创建 → 标 used，绝不再回池
+    await markEmailUsed();
+
+    // 8) 读账号自己的邀请码（8 个兼容路径，尽力而为；都失效也不阻断）
+    const authHeader = { Authorization: `Bearer ${token}` };
+    let ownCode = '';
+    if (token) {
+        const ownPaths = [
+            '/api/auth/native/invite-code', '/api/auth/native/invite',
+            '/api/invite/code', '/api/invite', '/api/referral/code', '/api/referral',
+            '/api/user/invite-code', '/api/user/referral',
+        ];
+        for (const p of ownPaths) {
+            try {
+                const r = await http.get(`${API_BASE}${p}`, { headers: headers(authHeader) });
+                if (r.status !== 200) continue;
+                ownCode = extractInviteCode(body(r)) || '';
+                if (ownCode) { log(`[${index}/${COUNT}] [API] 读到自己的邀请码: ${ownCode}`); break; }
+            } catch { /* 试下一个 */ }
+        }
+        if (!ownCode) log(`[${index}/${COUNT}] [API] 未读到自己的邀请码（8 路径均无效，不影响注册结果）`);
+    }
+
+    // 9) 兑换邀请码（三级优先 + 3 个 POST 兼容路径尝试）
+    const code = nextInviteCode();
+    let inviteStep = { code: '', status: 'skipped' };
+    if (code) {
+        log(`[${index}/${COUNT}] [API] 兑换邀请码: ${code}`);
+        const redeemPaths = ['/api/auth/native/redeem', '/api/invite/redeem', '/api/redeem'];
+        let lastErr = '';
+        for (const p of redeemPaths) {
+            try {
+                const r = await http.post(`${API_BASE}${p}`, { code }, { headers: headers(authHeader) });
+                const d = body(r);
+                if (r.status === 200 && d?.success !== false) {
+                    inviteStep = { code, status: 'success', path: p };
+                    log(`[${index}/${COUNT}] [API] 兑换成功 (${p})`);
+                    break;
+                }
+                lastErr = `HTTP ${r.status} ${JSON.stringify(d).slice(0, 120)}`;
+            } catch (e) { lastErr = e.message; }
+        }
+        if (inviteStep.status !== 'success') {
+            inviteStep = { code, status: 'failed', error: lastErr };
+            log(`[${index}/${COUNT}] [API] 兑换失败: ${lastErr}`);
+        }
+    }
+
+    appendResult({
+        ...base, email, status: 'api_success', finalUrl: confirmData.redirect_to || '',
+        accessToken: token, accountId, ownInviteCode: ownCode, invite: inviteStep,
+    });
+    log(`[${index}/${COUNT}] [API] 完成: ${email} | 邀请码: ${inviteStep.status}`);
+    return 'api_success';
+}
+
+const INVITE_KEYS = new Set(['invite_code', 'invitecode', 'referral_code', 'referralcode', 'invite_code_value', 'referral_code_value']);
+function extractInviteCode(data, parentKey = '') {
+    if (Array.isArray(data)) {
+        for (const item of data) { const c = extractInviteCode(item, parentKey); if (c) return c; }
+        return '';
+    }
+    if (data && typeof data === 'object') {
+        for (const [k, v] of Object.entries(data)) {
+            const nk = String(k).replace(/-/g, '_').toLowerCase();
+            if (typeof v === 'string') {
+                const cand = v.trim();
+                const isField = INVITE_KEYS.has(nk);
+                const isNested = nk === 'code' && /invite|referral/i.test(parentKey);
+                if ((isField || isNested) && /^[A-Za-z0-9_-]{4,64}$/.test(cand)) return cand;
+            }
+            const c = extractInviteCode(v, nk);
+            if (c) return c;
+        }
+    }
+    return '';
+}
+function safeJsonText(t) { try { return JSON.parse(t); } catch { return { _raw: String(t).slice(0, 200) }; } }
 
 const dumpPage = async (page, tag) => {
     for (let i = 0; i < 5; i++) {
@@ -348,15 +598,6 @@ async function runOne(index) {
         username: config.proxyUsername, password: config.proxyPassword,
     } : null;
 
-    // 每账号独立 profile，避免上一个账号的 Meta 会话串号
-    const browserService = new BrowserService(proxy, {
-        useChrome: config.useChrome,
-        chromePath: config.chromePath,
-        userDataDir: `browser-profile-muse-${index}`,
-        incognito: true,
-        locale: 'en-US',
-        timezone: 'America/New_York',
-    });
     const mailProvider = new MailProvider({
         baseUrl: config.mailBaseUrl,
         adminPassword: config.mailAdminPassword,
@@ -367,6 +608,28 @@ async function runOne(index) {
         adminToken: config.mailAdminToken,
         userType: config.mailUserType,
         proxy,
+    });
+
+    // API 直注册：不走浏览器，restart→send-otp→confirm-otp 秒级建号
+    if (MODE === 'api') {
+        const base = { index, mode: MODE, at: new Date().toISOString() };
+        try {
+            return await runApiRegistration(index, proxy, mailProvider, base, () => Promise.resolve());
+        } catch (e) {
+            appendResult({ ...base, email: '', status: 'api_error', finalUrl: '', error: e.message });
+            log(`[${index}/${COUNT}] [API] 异常: ${e.message}`);
+            return 'api_error';
+        }
+    }
+
+    // 每账号独立 profile，避免上一个账号的 Meta 会话串号
+    const browserService = new BrowserService(proxy, {
+        useChrome: config.useChrome,
+        chromePath: config.chromePath,
+        userDataDir: `browser-profile-muse-${index}`,
+        incognito: true,
+        locale: 'en-US',
+        timezone: 'America/New_York',
     });
 
     const shot = (name) => browserService.screenshot(`muse-reg-${index}-${name}.png`).catch(() => {});
@@ -465,6 +728,16 @@ async function runOne(index) {
         log(`[${index}/${COUNT}] 验证码填入: ${filledCode === code ? 'OK' : '异常 -> ' + filledCode}`);
         await SLEEP(1500);
         await shot('code-filled');
+
+        // 邮箱状态机：OTP 已提交 = 账号已创建 → 标 used，绝不再回池（opcinbox 重复分配会登录到同一个老账号）
+        if (mailProvider.provider === 'opcinbox' && mailProvider.markOpcSold) {
+            try {
+                await mailProvider.markOpcSold(email);
+                log(`[${index}/${COUNT}] 邮箱已标记 used: ${email}`);
+            } catch (e) {
+                log(`[${index}/${COUNT}] 邮箱标记 used 失败（不阻断）: ${e.message.substring(0, 80)}`);
+            }
+        }
 
         await browserService.page.evaluate(() => {
             const btns = Array.from(document.querySelectorAll('button, [role="button"]'))

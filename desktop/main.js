@@ -1047,7 +1047,7 @@ function startMuseRun(config, options = {}) {
   const issues = validateConfig(config, 'email');
   if (issues.length) return { ok: false, message: issues.join('；') };
   const count = Math.max(1, Math.min(100, Math.floor(Number(options.targetCount || 1) || 1)));
-  const mode = String(options.mode || 'full') === 'probe' ? 'probe' : 'full';
+  const mode = ['probe', 'api', 'full'].includes(String(options.mode || 'full')) ? String(options.mode) : 'full';
   // 邀请码：UI 输入框指定（想填哪个填哪个）；留空则脚本回落到 config 码池/单码
   const inviteCode = String(options.inviteCode || '').trim().replace(/\s+/g, '').toUpperCase();
   const args = [path.join(appRoot, 'scripts', 'muse-register.js'), `--count=${count}`, `--mode=${mode}`];
