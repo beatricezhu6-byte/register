@@ -29,14 +29,22 @@ class BrowserService {
             // 地区伪装：locale 控制 --lang/Accept-Language/navigator.language，timezone 覆盖 CDP 时区
             locale: browserOptions.locale || 'zh-CN',
             timezone: browserOptions.timezone || '',
+            // 指纹浏览器驱动：{ kind:'roxy'|'adspower'|'bit', settings, deleteAfterRun }
+            // 配置后走指纹浏览器 API 建 profile（绑当前代理）→ open → puppeteer connectOverCDP
+            fingerprint: browserOptions.fingerprint || null,
         };
         this.effectiveUserDataDir = '';
+        this.fingerprintSession = null; // { driver, profileId, deleteAfterRun }
     }
 
     /**
      * 启动浏览器（puppeteer-real-browser，自动绕过 Turnstile）
      */
     async launch() {
+        // 指纹浏览器驱动（roxy/adspower/bit）：API 建 profile（绑代理）→ open → CDP 连接
+        if (this.browserOptions.fingerprint) {
+            return this.launchViaFingerprint();
+        }
         let dir = this.browserOptions.userDataDir ? path.resolve(this.browserOptions.userDataDir) : '';
         if (dir) {
             // 同步抢占并分配唯一目录，防止并发任务在 await 期间发生竞态
@@ -152,6 +160,71 @@ class BrowserService {
     }
 
     /**
+     * 指纹浏览器路径：建 profile（绑当前代理）→ open → puppeteer-core connect。
+     * 复用本地 Chrome 路径的地区伪装（navigator.language / Accept-Language / 时区），
+     * 页面操作代码零改动（拿到的就是标准 puppeteer page）。
+     */
+    async launchViaFingerprint() {
+        const fp = this.browserOptions.fingerprint;
+        const { createDriver } = require('./fingerprintBrowser');
+        const driver = createDriver(fp.kind, fp.settings || {});
+        const profileName = `muse-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+        console.log(`[Browser] 指纹浏览器(${fp.kind}) 建 profile: ${profileName}` + (this.proxy ? ` | 绑定代理 ${this.proxy.host}:${this.proxy.port}` : ' | 无代理'));
+        const profileId = await driver.createProfile(profileName, this.proxy);
+        this.fingerprintSession = {
+            driver,
+            profileId,
+            deleteAfterRun: fp.deleteAfterRun !== false,
+        };
+        try {
+            const opened = await driver.openProfile(profileId);
+            console.log(`[Browser] 指纹浏览器已打开，调试端点: ${opened.endpoint}`);
+            const puppeteer = require('puppeteer-core');
+            const connectOptions = { defaultViewport: null };
+            if (opened.endpointType === 'ws') connectOptions.browserWSEndpoint = opened.endpoint;
+            else connectOptions.browserURL = opened.endpoint;
+            this.browser = await puppeteer.connect(connectOptions);
+            const pages = await this.browser.pages();
+            this.page = (pages && pages.length > 0) ? pages[0] : await this.browser.newPage();
+            await this.page.bringToFront();
+            await this.page.setViewport({ width: 1280, height: 900 });
+            // 与本地 Chrome 路径一致的地区伪装
+            const locale = this.browserOptions.locale || 'zh-CN';
+            await this.page.setExtraHTTPHeaders({
+                'Accept-Language': locale === 'zh-CN' ? 'zh-CN,zh;q=0.9,en;q=0.8' : `${locale},en;q=0.9`,
+            });
+            await this.page.evaluateOnNewDocument((loc) => {
+                window.__museLocale = loc;
+                Object.defineProperty(navigator, 'language', { get: () => loc });
+                Object.defineProperty(navigator, 'languages', {
+                    get: () => loc === 'zh-CN' ? ['zh-CN', 'zh', 'en-US', 'en'] : [loc, 'en'],
+                });
+            }, locale);
+            if (this.browserOptions.timezone) {
+                await this.page.emulateTimezone(this.browserOptions.timezone);
+                console.log(`[Browser] 时区伪装: ${this.browserOptions.timezone}`);
+            }
+            console.log(`[Browser] 指纹浏览器已连接 (profile=${profileId}, 1280x900)`);
+        } catch (error) {
+            // 启动失败也要把 profile 收尾，别在指纹浏览器里堆垃圾
+            await this.closeFingerprintSession();
+            throw error;
+        }
+    }
+
+    async closeFingerprintSession() {
+        const session = this.fingerprintSession;
+        this.fingerprintSession = null;
+        if (!session) return;
+        const { driver, profileId, deleteAfterRun } = session;
+        await driver.closeProfile(profileId).catch(() => {});
+        if (deleteAfterRun) {
+            await driver.deleteProfile(profileId).catch(() => {});
+            console.log(`[Browser] 指纹浏览器 profile 已删除: ${profileId}`);
+        }
+    }
+
+    /**
      * 清理占用当前 user-data-dir 的残留 Chrome 进程。
      * 仅清理命令行中明确包含本用户目录绝对路径的 Chrome，不影响用户日常浏览器。
      */
@@ -215,6 +288,8 @@ class BrowserService {
             this.browser = null;
             this.page = null;
         }
+        // 指纹浏览器：关浏览器后顺手 close profile +（配置了）删 profile
+        await this.closeFingerprintSession();
     }
 
     /**

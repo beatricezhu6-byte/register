@@ -4,7 +4,13 @@
  *   full  = opcinbox 临时邮箱 → 6 位验证码 → 姓名生日 → 终态判定（地区闸 / 成功）→ 兑换邀请码（仅成功）→ 绑卡（注册成功才走）
  *   api   = 协议直注册（restart → send-otp → confirm-otp → frl_access_token），无浏览器、秒级；机房 IP 亦可建号
  *   probe = 仅探测页面（不消耗邮箱，验证出口 IP 是否过地区闸）
- * 用法：node scripts/muse-register.js --count=1 --mode=full|api|probe
+ * 用法：node scripts/muse-register.js --count=1 --mode=full|api|probe [--driver=local|roxy|adspower|bit]
+ * 浏览器驱动（--driver，默认 local）：
+ *   local    = 本机 Chrome/Edge（puppeteer-real-browser 直开，默认）
+ *   roxy     = RoxyBrowser 指纹浏览器（API 建 profile 绑代理 → CDP 连接，跑完删）
+ *   adspower = AdsPower 指纹浏览器（同上）
+ *   bit      = 比特浏览器（同上）
+ *   指纹浏览器 = 一号一 profile + 一号一代理 + 随机指纹，配合住宅代理可过 Meta 地区闸的浏览器侧风控
  * 邀请码：注册成功后自动走 Settings → General → Usage → Redeem invite code。
  *         想填哪个填哪个，优先级：--invite=码（控制台输入框）> config.museInviteCodes 码池轮换
  *         > config.museInviteCode 单码；都为空则跳过。每个账号用了哪个码记入 muse-accounts.json。
@@ -41,6 +47,38 @@ function getArg(name, def) {
 const COUNT = Math.max(1, Math.min(100, parseInt(getArg('count', '1'), 10) || 1));
 const MODE_RAW = getArg('mode', 'full');
 const MODE = ['full', 'probe', 'api'].includes(MODE_RAW) ? MODE_RAW : 'full';
+// 浏览器驱动：local=本机 Chrome 直开；roxy/adspower/bit=指纹浏览器 API 建 profile 绑代理跑完删
+const DRIVER_RAW = String(getArg('driver', config.museDriver || 'local')).toLowerCase();
+const DRIVER = ['local', 'roxy', 'adspower', 'bit'].includes(DRIVER_RAW) ? DRIVER_RAW : 'local';
+
+// 指纹浏览器设置映射（config → 各客户端参数），driver=local 时为空
+function fingerprintSettings(kind, cfg) {
+    if (kind === 'roxy') {
+        return {
+            apiBase: cfg.roxyApiBase || 'http://127.0.0.1:50100',
+            apiToken: cfg.roxyApiToken || '',
+            workspaceId: cfg.roxyWorkspaceId || '',
+            projectId: cfg.roxyProjectId || '',
+            os: cfg.fingerprintOs || '',
+        };
+    }
+    if (kind === 'adspower') {
+        return {
+            apiBase: cfg.adspowerApiBase || 'http://127.0.0.1:50325',
+            apiToken: cfg.adspowerApiToken || '',
+            groupId: cfg.adspowerGroupId || '0',
+            os: cfg.fingerprintOs || '',
+        };
+    }
+    if (kind === 'bit') {
+        return {
+            apiBase: cfg.bitApiBase || 'http://127.0.0.1:54345',
+            apiToken: cfg.bitApiToken || '',
+            os: cfg.fingerprintOs || '',
+        };
+    }
+    return {};
+}
 
 // ---------- 邀请码来源（优先级从高到低） ----------
 // 1) --invite=XXXXXX 命令行参数（控制台输入框/一次性指定，本批每个账号都填它）
@@ -623,14 +661,27 @@ async function runOne(index) {
     }
 
     // 每账号独立 profile，避免上一个账号的 Meta 会话串号
-    const browserService = new BrowserService(proxy, {
+    const browserOptions = {
         useChrome: config.useChrome,
         chromePath: config.chromePath,
-        userDataDir: `browser-profile-muse-${index}`,
         incognito: true,
         locale: 'en-US',
         timezone: 'America/New_York',
-    });
+    };
+    if (DRIVER !== 'local') {
+        // 指纹浏览器：profile 由驱动 API 创建（自带 profile 目录），不需要本机 userDataDir
+        browserOptions.fingerprint = {
+            kind: DRIVER,
+            settings: fingerprintSettings(DRIVER, config),
+            deleteAfterRun: DRIVER === 'roxy' ? config.roxyDeleteAfterRun !== false
+                : DRIVER === 'adspower' ? config.adspowerDeleteAfterRun !== false
+                    : config.bitDeleteAfterRun !== false,
+        };
+        log(`[${index}/${COUNT}] 浏览器驱动: 指纹浏览器(${DRIVER})，一号一 profile 绑当前代理`);
+    } else {
+        browserOptions.userDataDir = `browser-profile-muse-${index}`;
+    }
+    const browserService = new BrowserService(proxy, browserOptions);
 
     const shot = (name) => browserService.screenshot(`muse-reg-${index}-${name}.png`).catch(() => {});
     const base = { index, mode: MODE, at: new Date().toISOString() };

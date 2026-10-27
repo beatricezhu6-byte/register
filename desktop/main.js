@@ -103,7 +103,26 @@ function safeConfig(config = {}) {
     browserClearChatGptSession: config.browserClearChatGptSession === true,
     targetTokenCount: Math.max(1, Math.min(100, Math.floor(Number(config.targetTokenCount) || 1))),
     tokenOutputDir: config.tokenOutputDir || 'tokens',
-    tokenOutputDirs: Array.isArray(config.tokenOutputDirs) ? config.tokenOutputDirs : ['tokens'],
+    tokenOutputDirs: Array.isArray(config.tokenOutputDirs) ? config.tokenOutputDirs.filter(Boolean) : ['tokens'],
+    // 浏览器驱动：local=本机 Chrome 直开；roxy/adspower/bit=指纹浏览器 API（一号一 profile 绑代理跑完删）
+    museDriver: ['local', 'roxy', 'adspower', 'bit'].includes(String(config.museDriver || '').toLowerCase())
+      ? String(config.museDriver).toLowerCase() : 'local',
+    fingerprintOs: ['Windows', 'macOS'].includes(String(config.fingerprintOs || '')) ? String(config.fingerprintOs) : '',
+    // RoxyBrowser 指纹浏览器
+    roxyApiBase: config.roxyApiBase || 'http://127.0.0.1:50100',
+    roxyApiToken: config.roxyApiToken || '',
+    roxyWorkspaceId: config.roxyWorkspaceId || '',
+    roxyProjectId: config.roxyProjectId || '',
+    roxyDeleteAfterRun: config.roxyDeleteAfterRun !== false,
+    // AdsPower 指纹浏览器
+    adspowerApiBase: config.adspowerApiBase || 'http://127.0.0.1:50325',
+    adspowerApiToken: config.adspowerApiToken || '',
+    adspowerGroupId: config.adspowerGroupId || '0',
+    adspowerDeleteAfterRun: config.adspowerDeleteAfterRun !== false,
+    // 比特浏览器
+    bitApiBase: config.bitApiBase || 'http://127.0.0.1:54345',
+    bitApiToken: config.bitApiToken || '',
+    bitDeleteAfterRun: config.bitDeleteAfterRun !== false,
   };
   for (const key of CONFIG_PASSTHROUGH) {
     if (config[key] !== undefined) base[key] = config[key];
@@ -980,6 +999,41 @@ ipcMain.handle('invite:save', async (_event, payload = {}) => {
   return { ok: true, codes };
 });
 
+// 指纹浏览器连接测试：表单当前值优先，未填回落到已保存配置
+ipcMain.handle('fingerprint:test', async (_event, payload = {}) => {
+  try {
+    const { createDriver } = require(path.join(appRoot, 'src', 'fingerprintBrowser.js'));
+    const saved = safeConfig(readJson(configPath, {}));
+    const kind = ['roxy', 'adspower', 'bit'].includes(String(payload.kind || '')) ? String(payload.kind) : saved.museDriver;
+    if (!['roxy', 'adspower', 'bit'].includes(kind)) {
+      return { ok: false, message: '当前驱动为 local（本机 Chrome），无需测试连接' };
+    }
+    const incoming = payload.settings || {};
+    const settings = kind === 'roxy'
+      ? {
+          apiBase: incoming.apiBase || saved.roxyApiBase,
+          apiToken: incoming.apiToken || saved.roxyApiToken,
+          workspaceId: incoming.workspaceId || saved.roxyWorkspaceId,
+          projectId: incoming.projectId || saved.roxyProjectId,
+        }
+      : kind === 'adspower'
+        ? {
+            apiBase: incoming.apiBase || saved.adspowerApiBase,
+            apiToken: incoming.apiToken || saved.adspowerApiToken,
+            groupId: incoming.groupId || saved.adspowerGroupId,
+          }
+        : {
+            apiBase: incoming.apiBase || saved.bitApiBase,
+            apiToken: incoming.apiToken || saved.bitApiToken,
+          };
+    const result = await createDriver(kind, settings).testConnection();
+    appendLog('system', `指纹浏览器(${kind}) 连接测试: ${result.ok ? '成功' : '失败'} - ${result.message}`);
+    return result;
+  } catch (error) {
+    return { ok: false, message: error.message };
+  }
+});
+
 ipcMain.handle('runtime:start', async (_event, options = {}) => {
   if (activeRun) return { ok: false, message: '已有任务正在运行，请先停止或等待完成' };
   const config = safeConfig(readJson(configPath, {}));
@@ -1050,14 +1104,17 @@ function startMuseRun(config, options = {}) {
   const mode = ['probe', 'api', 'full'].includes(String(options.mode || 'full')) ? String(options.mode) : 'full';
   // 邀请码：UI 输入框指定（想填哪个填哪个）；留空则脚本回落到 config 码池/单码
   const inviteCode = String(options.inviteCode || '').trim().replace(/\s+/g, '').toUpperCase();
-  const args = [path.join(appRoot, 'scripts', 'muse-register.js'), `--count=${count}`, `--mode=${mode}`];
+  // 浏览器驱动：UI 下拉指定 > config.museDriver > local
+  const driver = ['local', 'roxy', 'adspower', 'bit'].includes(String(options.driver || config.museDriver || 'local'))
+    ? String(options.driver || config.museDriver) : 'local';
+  const args = [path.join(appRoot, 'scripts', 'muse-register.js'), `--count=${count}`, `--mode=${mode}`, `--driver=${driver}`];
   if (inviteCode) args.push(`--invite=${inviteCode}`);
 
   lastLogLines = [];
   runStartedAt = Date.now();
   activeRun = spawn(getNodeCommand(), args, { cwd: projectRoot, env: childEnv(), windowsHide: false });
   const pid = activeRun.pid;
-  appendLog('system', `Muse 注册任务已启动，PID=${pid}，模式=${mode}，目标=${count}`);
+  appendLog('system', `Muse 注册任务已启动，PID=${pid}，模式=${mode}，驱动=${driver}，目标=${count}`);
   activeRun.stdout.on('data', data => appendLog('stdout', data.toString('utf8')));
   activeRun.stderr.on('data', data => appendLog('stderr', data.toString('utf8')));
   activeRun.on('error', error => {
@@ -1071,7 +1128,7 @@ function startMuseRun(config, options = {}) {
     activeRun = null;
     runStartedAt = null;
     emit('runtime:state', { isRunning: false, exitCode: code, durationMs });
-    reportRunEnd({ platform: 'muse', mode, targetCount: count, durationMs, exitCode: code }, { configPath });
+    reportRunEnd({ platform: 'muse', mode, driver, targetCount: count, durationMs, exitCode: code }, { configPath });
   });
   emit('runtime:state', { isRunning: true, pid });
   return { ok: true, pid };

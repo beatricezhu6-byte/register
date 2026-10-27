@@ -110,6 +110,14 @@
                     <option value="probe">仅探测页面（不消耗邮箱）</option>
                   </select>
                 </label>
+                <label>浏览器驱动
+                  <select id="museDriver">
+                    <option value="local">本机 Chrome（默认）</option>
+                    <option value="roxy">RoxyBrowser 指纹浏览器</option>
+                    <option value="adspower">AdsPower 指纹浏览器</option>
+                    <option value="bit">比特浏览器</option>
+                  </select>
+                </label>
                 <label>新增账号数量
                   <input id="museTargetCount" type="number" min="1" max="100" step="1" value="1" />
                 </label>
@@ -117,6 +125,7 @@
                   <input id="museInviteCode" type="text" maxlength="32" placeholder="留空 = 用 config.museInviteCodes 码池轮换 / 单码" />
                 </label>
               </div>
+              <p class="board-note">浏览器驱动：local=本机 Chrome 直开；roxy/adspower/bit=指纹浏览器 API 建 profile（一号一 profile + 一号一代理 + 随机指纹，跑完删），API 凭据在「配置」页填。指纹浏览器场景建议每个账号绑一个独立住宅代理。</p>
               <p class="board-note">地区闸锁定美国/加拿大：机房出口 IP 会被判「不在你的国家或地区开放」落等候名单，需美国住宅 IP 才能建成账号；每个账号的终态会记录在 muse-accounts.json。</p>
               <p class="board-note">邀请码在注册成功后自动兑换（Settings → General → Usage → Redeem invite code，48 小时内）：上面输入框指定 > 配置码池轮换 > 配置单码；留空且无配置则跳过。每个账号实际填的码记入 muse-accounts.json 的 invite 字段。</p>
               <div class="invite-pool-bar">
@@ -190,6 +199,49 @@
               <label>默认新增 Token 数量<input name="targetTokenCount" type="number" min="1" max="100" step="1" /></label>
               <label>Chrome 路径<input name="chromePath" /></label>
             </div>
+          </div>
+
+          <div class="form-section surface-panel">
+            <div class="panel-heading">
+              <h3>指纹浏览器</h3>
+              <button type="button" class="ghost-button small" id="testFingerprintBtn">测试连接</button>
+            </div>
+            <div class="form-grid wide">
+              <label>Muse 浏览器驱动
+                <select name="museDriver" id="fpDriverSelect">
+                  <option value="local">local（本机 Chrome 直开）</option>
+                  <option value="roxy">RoxyBrowser</option>
+                  <option value="adspower">AdsPower</option>
+                  <option value="bit">比特浏览器</option>
+                </select>
+              </label>
+              <label>指纹系统（留空=随机）
+                <select name="fingerprintOs">
+                  <option value="">随机</option>
+                  <option value="Windows">Windows</option>
+                  <option value="macOS">macOS</option>
+                </select>
+              </label>
+            </div>
+            <div class="form-grid wide">
+              <label>Roxy API 地址<input name="roxyApiBase" placeholder="http://127.0.0.1:50100" /></label>
+              <label>Roxy API Token<input name="roxyApiToken" type="password" autocomplete="off" /></label>
+              <label>Roxy Workspace ID<input name="roxyWorkspaceId" autocomplete="off" /></label>
+              <label>Roxy Project ID<input name="roxyProjectId" autocomplete="off" /></label>
+              <label class="check-row"><input type="checkbox" name="roxyDeleteAfterRun" /> Roxy 跑完删 profile</label>
+            </div>
+            <div class="form-grid wide">
+              <label>AdsPower API 地址<input name="adspowerApiBase" placeholder="http://127.0.0.1:50325" /></label>
+              <label>AdsPower API Token<input name="adspowerApiToken" type="password" autocomplete="off" /></label>
+              <label>AdsPower 分组 ID<input name="adspowerGroupId" placeholder="0" autocomplete="off" /></label>
+              <label class="check-row"><input type="checkbox" name="adspowerDeleteAfterRun" /> AdsPower 跑完删环境</label>
+            </div>
+            <div class="form-grid wide">
+              <label>比特 API 地址<input name="bitApiBase" placeholder="http://127.0.0.1:54345" /></label>
+              <label>比特 API Token<input name="bitApiToken" type="password" autocomplete="off" /></label>
+              <label class="check-row"><input type="checkbox" name="bitDeleteAfterRun" /> 比特跑完删 profile</label>
+            </div>
+            <p class="soft-note">指纹浏览器模式：每个账号通过本地 API 建一个独立 profile（自动绑定当前代理），注册流程以 CDP 连上操作，用完即关即删——一号一 profile、一号一 IP、随机指纹。凭据保存到配置后，Muse 运行面板的「浏览器驱动」下拉可随时临时覆盖。</p>
           </div>
 
           <div class="form-section surface-panel">

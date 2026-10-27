@@ -184,4 +184,30 @@ module.exports = {
     museInviteCodes: [...new Set((Array.isArray(config.museInviteCodes) ? config.museInviteCodes : [])
         .map(c => String(c || '').trim().replace(/\s+/g, '').toUpperCase())
         .filter(Boolean))],
+
+    // 浏览器驱动：local=本机 Chrome 直开；roxy/adspower/bit=指纹浏览器 API（一号一 profile 绑代理跑完删）
+    museDriver: ['local', 'roxy', 'adspower', 'bit'].includes(String(config.museDriver || '').toLowerCase())
+        ? String(config.museDriver).toLowerCase()
+        : 'local',
+    fingerprintOs: ['Windows', 'macOS'].includes(String(config.fingerprintOs || ''))
+        ? String(config.fingerprintOs)
+        : '',
+
+    // RoxyBrowser 指纹浏览器（本地 API）
+    roxyApiBase: config.roxyApiBase || 'http://127.0.0.1:50100',
+    roxyApiToken: config.roxyApiToken || '',
+    roxyWorkspaceId: config.roxyWorkspaceId || '',
+    roxyProjectId: config.roxyProjectId || '',
+    roxyDeleteAfterRun: parseBoolean(config.roxyDeleteAfterRun, true),
+
+    // AdsPower 指纹浏览器（本地 API）
+    adspowerApiBase: config.adspowerApiBase || 'http://127.0.0.1:50325',
+    adspowerApiToken: config.adspowerApiToken || '',
+    adspowerGroupId: config.adspowerGroupId || '0',
+    adspowerDeleteAfterRun: parseBoolean(config.adspowerDeleteAfterRun, true),
+
+    // 比特浏览器（本地 API）
+    bitApiBase: config.bitApiBase || 'http://127.0.0.1:54345',
+    bitApiToken: config.bitApiToken || '',
+    bitDeleteAfterRun: parseBoolean(config.bitDeleteAfterRun, true),
 };

@@ -1116,9 +1116,10 @@ function getMuseTargetCount() {
 
 async function startMuseRun() {
   const mode = document.querySelector('#museRunMode').value;
+  const driver = document.querySelector('#museDriver')?.value || 'local';
   const targetCount = getMuseTargetCount();
   const inviteCode = (document.querySelector('#museInviteCode')?.value || '').trim();
-  const result = await api.startRun({ platform: 'muse', mode, targetCount, inviteCode });
+  const result = await api.startRun({ platform: 'muse', mode, driver, targetCount, inviteCode });
   if (!result.ok) {
     toast(result.message || 'Muse 任务启动失败');
     return;
@@ -1189,6 +1190,33 @@ async function openTokenDir() {
   const result = await api.openTokenDir();
   if (result.ok) toast('Token 目录已打开');
   else toast(result.message || 'Token 目录打开失败');
+}
+
+// ===== 指纹浏览器连接测试（配置表单当前值优先，未填回落到已保存配置） =====
+async function testFingerprintConnection() {
+  const btn = $('#testFingerprintBtn');
+  const kind = $('#fpDriverSelect')?.value || 'local';
+  if (kind === 'local') {
+    toast('当前驱动为 local（本机 Chrome），无需测试连接');
+    return;
+  }
+  btn.disabled = true;
+  try {
+    // 取配置表单当前值（用户可能还没保存），空值后端回落到已保存配置
+    const form = $('#configForm');
+    const pick = (name) => String(form?.elements?.[name]?.value || '').trim();
+    const settings = kind === 'roxy'
+      ? { apiBase: pick('roxyApiBase'), apiToken: pick('roxyApiToken'), workspaceId: pick('roxyWorkspaceId'), projectId: pick('roxyProjectId') }
+      : kind === 'adspower'
+        ? { apiBase: pick('adspowerApiBase'), apiToken: pick('adspowerApiToken'), groupId: pick('adspowerGroupId') }
+        : { apiBase: pick('bitApiBase'), apiToken: pick('bitApiToken') };
+    const result = await api.testFingerprint({ kind, settings });
+    toast(result.ok ? `${kind} 连接成功：${result.message}` : `${kind} 连接失败：${result.message}`);
+  } catch (error) {
+    toast(error.message || '测试失败');
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 async function resetStats() {
@@ -1291,6 +1319,7 @@ function bindEvents() {
   });
   // 邀请码码池
   $('#invitePoolBtn').addEventListener('click', openInvitePoolModal);
+  $('#testFingerprintBtn')?.addEventListener('click', () => testFingerprintConnection());
   $('#invitePoolCloseBtn').addEventListener('click', closeInvitePoolModal);
   $('#invitePoolModal').addEventListener('click', (event) => {
     if (event.target === $('#invitePoolModal')) closeInvitePoolModal();
@@ -1374,6 +1403,11 @@ async function boot() {
   const inviteInput = document.querySelector('#museInviteCode');
   if (inviteInput && !inviteInput.value && state.config.museInviteCode) {
     inviteInput.value = state.config.museInviteCode;
+  }
+  // 浏览器驱动下拉预填配置里的 museDriver（运行时可临时覆盖）
+  const driverSelect = document.querySelector('#museDriver');
+  if (driverSelect && state.config.museDriver) {
+    driverSelect.value = state.config.museDriver;
   }
   const initialView = ['console', 'config', 'sms', 'outlook', 'cards', 'accounts', 'token-status'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'console';
   setView(initialView);
