@@ -1,46 +1,40 @@
 const { randomInt } = require('node:crypto');
 
+/**
+ * 身份池说明（2026-10-28 重写）
+ * 原池子混了大量游戏/动画角色名（Kaltsit / Grit / Neryudova / Skamandros / Amiya …），
+ * 生成结果是 "Kaltsit Grit"、"Yuxia Skamandros" 这种 Meta 一眼能看出机器编的组合。
+ * 实测：三个不同出口 IP + 两套浏览器指纹，注册都被回 "You can't create a new account right now"，
+ * 唯一没变的就是这名 + 生日（永远 1990-05-15）。所以换成常见美式/英式姓名，并按年龄随机生日。
+ */
+
 const firstNames = [
-    'Ingrid', 'Leontuzzo', 'Sona', 'Jane', 'Fiona', 'Alexandrina', 'Vina', 'Toru', 'Tylla', 'Chilchuck',
-    'Powl', 'Hesheng', 'Anmail', 'Fischer', 'Iwona', 'Loughshinny', 'Cellinia', 'Sonya', 'Ksenia', 'Harmolin',
-    'Weiss', 'Rhea', 'Sakiko', 'Pepe', 'Viviana', 'Lessing', 'Shuo', 'Mlynar', 'Anthony', 'Isidore',
-    'Zhuhuang', 'Huijie', 'Enciodes', 'Xanthos', 'Nyamu', 'Nuada', 'Laios', 'Gustave', 'Shuhrat', 'Rosalind',
-    'Anis', 'Kate', 'Isabelle', 'Ernesto', 'Rafaela', 'Alexsandr', 'Zofia', 'Kemar', 'Ayers', 'Astesia',
-    'Beatrix', 'Charlotte', 'Laurentina', 'Lappland', 'Hannah', 'Cheng', 'Xiaohei', 'Randall', 'Shura', 'Patrician',
-    'Yu', 'Shu', 'Lavinia', 'Rita', 'Maria', 'Zumama', 'Nian', 'Hoshiguma', 'Fernand', 'Byok',
-    'Senshi', 'Secunda', 'Michael', 'Shana', 'Agni', 'William', 'Lola', 'Greynuty', 'Elias', 'Xisheng',
-    'Margaret', 'Makayla', 'Rada', 'Matterhorn', 'Bokai', 'Melie', 'Trevor', 'Narantuya', 'Wisadel', 'Rayella',
-    'Avdotya', 'Fiammetta', 'Justina', 'Eliza', 'Hildegard', 'Rosmontis', 'Natalya', 'Lemuen', 'Gordon', 'Juana',
-    'Bridgit', 'Anna', 'Helena', 'Madeleine', 'Richele', 'Arianrhod', 'Airy', 'Federico', 'Hinterlea', 'Kali',
-    'Totter', 'Mina', 'Jessica', 'Aletta', 'Eblana', 'Marcille', 'Aefanyl', 'Yuxia', 'Franz', 'Susie',
-    'Elliot', 'Dusk', 'Ceobe', 'Adele', 'Techno', 'Aroma', 'Heinz', 'Delphine', 'Simone', 'Lochsley',
-    'Harmony', 'Stitch', 'Astgenne', 'Elena', 'Rochelle', 'Kjeragandr', 'Yar', 'Eleanor', 'Tomimi', 'Ankhana',
-    'Leonhardt', 'Zoya', 'Qingyan', 'Rebel', 'Aethelfled', 'Tonia', 'Ragna', 'Aria', 'Mejytikty', 'Jody',
-    'Kaltsit', 'Liz', 'Quisartsader', 'Qingping', 'Paskala', 'Anat', 'Harold', 'Magdal', 'Zoe', 'Ningning',
-    'Louisa', 'Grace', 'Ceylon', 'Olivia', 'Joyce', 'Lena', 'Gavial', 'Adelle', 'Nasti', 'Haruka',
-    'Momoka', 'Serafina', 'Arturia', 'Feist', 'Ling', 'Gnosis', 'Lisa', 'Valenta', 'Angelina', 'Uika',
-    'Ningyin', 'Elisio', 'Catherine', 'Lashur', 'Lucilla', 'Elki', 'Deste', 'Gant', 'Heidi', 'Enya',
-    'Mayer', 'Roberta', 'Glaciel', 'Eureka', 'Lyudmila', 'Elzbieta', 'Dorothy', 'Weedy', 'Lucian', 'Umiri',
-    'Mutsumi', 'Tibi', 'Muriel', 'Luchino', 'Nienke', 'Spuria', 'Ezel', 'Kirara', 'Tina', 'Waaifu',
-    'Shensheng', 'Ensia', 'Claudia', 'Verdant', 'Senomy',
-    'Alex', 'Misha', 'Talulah', 'Yelena', 'Eno', 'Sasha', 'Buldrokkastee', 'Gray', 'Kristen', 'Rupert',
-    'Otto', 'Andoain', 'Clement', 'Kohei', 'Kinbei', 'Amiya', 'Theresa'
+    'Emily', 'Sarah', 'Ashley', 'Jessica', 'Amanda', 'Megan', 'Rachel', 'Lauren', 'Hannah', 'Olivia',
+    'Emma', 'Chloe', 'Grace', 'Madison', 'Abigail', 'Ella', 'Natalie', 'Katherine', 'Victoria', 'Julia',
+    'Daniel', 'Michael', 'Christopher', 'Matthew', 'Joshua', 'Andrew', 'Ryan', 'Ethan', 'Jacob', 'Tyler',
+    'Brandon', 'Justin', 'Nathan', 'Austin', 'Logan', 'Dylan', 'Caleb', 'Connor', 'Adam', 'Brian',
+    'Jason', 'Kevin', 'Eric', 'Sean', 'Patrick', 'Thomas', 'Steven', 'Gregory', 'Paul', 'Peter',
+    'Laura', 'Rebecca', 'Stephanie', 'Nicole', 'Heather', 'Amber', 'Danielle', 'Christina', 'Melissa', 'Vanessa',
+    'Samantha', 'Katie', 'Holly', 'Bethany', 'Claire', 'Lucy', 'Alice', 'Sophie', 'Ella', 'Ruby',
+    'George', 'Henry', 'Oliver', 'Jack', 'Charlie', 'Harry', 'Sam', 'Ben', 'Alex', 'Max',
+    'Kyle', 'Aaron', 'Derek', 'Shawn', 'Craig', 'Douglas', 'Vincent', 'Marcus', 'Victor', 'Raymond'
 ];
 
 const lastNames = [
-    'Venezia', 'Bellone', 'Willow', 'Young', 'Victoria', 'Moriuchi', 'Timms', 'Andirose', 'Fischer',
-    'Krukovska', 'Dublinn', 'Texas', 'Markovna', 'Neryudova', 'Harmolin', 'Togawa', 'Sakhet', 'Hatshepsut', 'Hochberg',
-    'Droste', 'Meyer', 'Nearl', 'Simon', 'SilverAsh', 'Gu', 'Chen', 'Yutenji', 'Kateb', 'Kessikbayev',
-    'Larina', 'Visser', 'Morrigan', 'Montague', 'Salas', 'Silva', 'Senaviev', 'Ubica', 'Swire', 'Saluzzo',
-    'Jackson', 'Hofstadter', 'Orlov', 'Pozzo', 'Falcone', 'Skamandros', 'Byrne', 'Wolfgang', 'Muyman', 'Czerny',
-    'Kotz', 'Chunlei', 'Yek', 'Bornu', 'Friston', 'Kapdan', 'Razorpen', 'Ivanova', 'Valentine', 'Cohen',
-    'Rostova', 'Tannon', 'Mitterand', 'Columbo', 'Broadweid', 'Giallo', 'Land', 'Brinley', 'Grit', 'Grove',
-    'Naumann', 'Rinaldi', 'Windermere', 'Canvas', 'Rockwell', 'Pasbeletti', 'Gloria', 'Montblanc', 'Cranne', 'Fontanarossa',
-    'ElAlDin', 'Craigavon', 'Shaw', 'Burris', 'Lin', 'Arizona', 'Doykos', 'Silence', 'Moore',
-    'Asupuoro', 'Lunorey', 'Murasaki', 'Hanyu', 'Petrova', 'Edelweiss', 'Magellan', 'Ajimu', 'Misumi',
-    'Fletcher', 'Thomson', 'Morozova', 'Stony', 'Baker', 'Wegner', 'Ilyinichna', 'Bosak', 'Franks', 'Pena',
-    'Yahata', 'Wakaba', 'Booker', 'DeMontano', 'Meijer', 'Arias', 'Pastore', 'Tsang', 'Wan', 'Artorius',
-    'Wright', 'Dietmar', 'Utica', 'Agathanjiross', 'Dubois', 'Mifune', 'Saharada'
+    'Smith', 'Johnson', 'Williams', 'Brown', 'Jones', 'Miller', 'Davis', 'Garcia', 'Rodriguez', 'Wilson',
+    'Martinez', 'Anderson', 'Taylor', 'Thomas', 'Hernandez', 'Moore', 'Martin', 'Jackson', 'Thompson', 'White',
+    'Lopez', 'Lee', 'Gonzalez', 'Harris', 'Clark', 'Lewis', 'Robinson', 'Walker', 'Perez', 'Hall',
+    'Young', 'Allen', 'Sanchez', 'Wright', 'King', 'Scott', 'Green', 'Baker', 'Adams', 'Nelson',
+    'Hill', 'Ramirez', 'Campbell', 'Mitchell', 'Roberts', 'Carter', 'Phillips', 'Evans', 'Turner', 'Torres',
+    'Parker', 'Collins', 'Edwards', 'Stewart', 'Flores', 'Morris', 'Nguyen', 'Murphy', 'Rivera', 'Cook',
+    'Rogers', 'Morgan', 'Peterson', 'Cooper', 'Reed', 'Bailey', 'Bell', 'Gomez', 'Kelly', 'Howard',
+    'Ward', 'Cox', 'Diaz', 'Richardson', 'Wood', 'Watson', 'Brooks', 'Bennett', 'Gray', 'James',
+    'Reyes', 'Cruz', 'Hughes', 'Price', 'Myers', 'Long', 'Foster', 'Sanders', 'Ross', 'Powell'
+];
+
+const monthNames = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
 ];
 
 const passwordCharset = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!@#$';
@@ -51,6 +45,20 @@ function pickRandom(list) {
 
 function generateRandomName() {
     return `${pickRandom(firstNames)} ${pickRandom(lastNames)}`;
+}
+
+/**
+ * 随机生日：年龄 24–45（Meta 要求 13+，太年轻/太老的组合都更容易被风控）
+ * 返回 { year, month, day, monthName }，monthName 用于匹配 en-US 的选项文案
+ */
+function generateBirthday() {
+    const now = new Date();
+    const currentYear = now.getUTCFullYear();
+    const age = 24 + randomInt(22);          // 24..45
+    const year = currentYear - age;
+    const month = 1 + randomInt(12);         // 1..12
+    const day = 1 + randomInt(28);           // 1..28，避开月份天数差异
+    return { year, month, day, monthName: monthNames[month - 1] };
 }
 
 function generateRandomPassword(length = 16) {
@@ -65,5 +73,6 @@ function generateRandomPassword(length = 16) {
 
 module.exports = {
     generateRandomName,
+    generateBirthday,
     generateRandomPassword,
 };

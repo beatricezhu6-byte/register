@@ -57,3 +57,7 @@ d1q.txt
 deploy.txt
 diag-out.txt
 mail_token.txt
+
+# 运行时日志（控制台 Tee 输出）
+_run_*.txt
+_run_*.log

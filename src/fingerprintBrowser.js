@@ -220,7 +220,8 @@ class AdsPowerClient {
             // AdsPower 代理格式：host:port:username:password（无账号则 host:port）
             const auth = p.username ? `${p.host}:${p.port}:${p.username}:${p.password}` : `${p.host}:${p.port}`;
             extra.proxy_url = auth;
-            extra.proxy_type = 'socks5';
+            // 链式代理入口是本地 HTTP 代理（127.0.0.1:8899），不能写死 socks5，否则 AdsPower 连不上
+            extra.proxy_type = p.type || 'http';
         }
         const resp = await this.http.post('/api/v1/user/create', null, { params: this.params(extra) });
         const data = resp.data;
@@ -233,8 +234,18 @@ class AdsPowerClient {
         const resp = await this.http.get('/api/v1/browser/start', {
             params: this.params({ user_id: profileId, open_tabs: 0 }),
         });
-        const data = resp.data;
-        const endpoint = pickEndpoint(data?.data || data);
+        const data = resp.data || {};
+        const inner = data.data || data;
+        // AdsPower 成功时返回 ws: { puppeteer, selenium }，优先取 puppeteer 的 CDP 端点
+        const wsPuppeteer = inner?.ws?.puppeteer;
+        if (wsPuppeteer) {
+            const value = String(wsPuppeteer);
+            return { endpoint: value, endpointType: 'ws', debugPort: parsePortFrom(value) };
+        }
+        if (data.code !== undefined && Number(data.code) !== 0) {
+            throw errorWithResponse(`AdsPower 启动环境失败: ${data.msg || data.message || '未知错误'}（code ${data.code}）`, data);
+        }
+        const endpoint = pickEndpoint(inner);
         if (!endpoint) throw errorWithResponse(`AdsPower 启动环境失败: ${data?.msg || data?.message || '未返回调试端点'}`, data);
         return endpoint;
     }

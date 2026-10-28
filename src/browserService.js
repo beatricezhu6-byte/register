@@ -15,10 +15,11 @@ const { logInputValue } = require('./runLogger');
 const guards = require('./browser/pageGuards');
 const localLauncher = require('./browser/localLauncher');
 const fingerprintLauncher = require('./browser/fingerprintLauncher');
+const attachLauncher = require('./browser/attachLauncher');
 const signup = require('./browser/signupFlow');
 const oauth = require('./browser/oauthFlow');
 
-const MODULES = { guards, localLauncher, fingerprintLauncher, signup, oauth };
+const MODULES = { guards, localLauncher, fingerprintLauncher, attachLauncher, signup, oauth };
 
 class BrowserService {
     constructor(proxy, browserOptions = {}) {
@@ -44,15 +45,21 @@ class BrowserService {
             // 指纹浏览器驱动：{ kind:'roxy'|'adspower'|'bit', settings, deleteAfterRun }
             // 配置后走指纹浏览器 API 建 profile（绑当前代理）→ open → puppeteer connectOverCDP
             fingerprint: browserOptions.fingerprint || null,
+            // 接管模式：直接连上「用户手动打开」的指纹浏览器（CDP 端口），不走商家 API
+            attachPort: parseInt(browserOptions.attachPort, 10) || 0,
         };
         this.effectiveUserDataDir = '';
         this.fingerprintSession = null; // { driver, profileId, deleteAfterRun }
+        this.attachedSession = null;    // { port } 接管模式会话（收尾只 disconnect，不关窗口）
     }
 
     /**
-     * 启动浏览器：指纹浏览器驱动优先，否则本机 Chrome（puppeteer-real-browser）
+     * 启动浏览器：接管已开窗口 > 指纹浏览器驱动 > 本机 Chrome
      */
     async launch() {
+        if (this.browserOptions.attachPort) {
+            return attachLauncher.launchAttached(this);
+        }
         if (this.browserOptions.fingerprint) {
             return fingerprintLauncher.launchFingerprint(this);
         }
@@ -63,6 +70,11 @@ class BrowserService {
      * 关闭浏览器 + 释放 profile 目录 + 指纹浏览器 profile 收尾
      */
     async close() {
+        // 接管模式：只断开 CDP，别把用户的指纹窗口关掉
+        if (this.attachedSession) {
+            await attachLauncher.detachAttached(this);
+            return;
+        }
         if (this.effectiveUserDataDir) {
             localLauncher.releaseUserDataDir(this.effectiveUserDataDir.toLowerCase());
         }

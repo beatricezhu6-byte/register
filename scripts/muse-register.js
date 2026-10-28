@@ -47,9 +47,28 @@ function getArg(name, def) {
 const COUNT = Math.max(1, Math.min(100, parseInt(getArg('count', '1'), 10) || 1));
 const MODE_RAW = getArg('mode', 'full');
 const MODE = ['full', 'probe', 'api'].includes(MODE_RAW) ? MODE_RAW : 'full';
-// 浏览器驱动：local=本机 Chrome 直开；roxy/adspower/bit=指纹浏览器 API 建 profile 绑代理跑完删
+// 浏览器驱动：local=本机 Chrome 直开；roxy/adspower/bit=指纹浏览器 API；attach=接管已手动打开的指纹窗口
 const DRIVER_RAW = String(getArg('driver', config.museDriver || 'local')).toLowerCase();
-const DRIVER = ['local', 'roxy', 'adspower', 'bit'].includes(DRIVER_RAW) ? DRIVER_RAW : 'local';
+const DRIVER = ['local', 'roxy', 'adspower', 'bit', 'attach'].includes(DRIVER_RAW) ? DRIVER_RAW : 'local';
+
+// 手动验证码模式：--email=you@gmail.com --otp=manual
+// 用你自己的真实邮箱注册（池子邮箱域名可能被 Meta 判临时邮），验证码你在浏览器窗口里亲手输，
+// 脚本只负责填邮箱、等页面跳到资料页、然后接着填姓名生日。
+const PROCESS_EMAIL = String(getArg('email', '')).trim();
+const MANUAL_OTP = String(getArg('otp', '')).toLowerCase() === 'manual' || config.museManualOtp === true;
+
+// 接管模式：从「已打开的指纹浏览器」里找 CDP 端口（读 DevToolsActivePort，不用商家 API）
+const ATTACH_PORT = parseInt(getArg('attachPort', config.museAttachPort || 0), 10) || 0;
+let attachedProfile = null;
+if (DRIVER === 'attach') {
+    const { pickAttachable, listAttachable } = require('../src/attachCdp');
+    const all = listAttachable();
+    attachedProfile = pickAttachable(ATTACH_PORT);
+    if (!attachedProfile) {
+        console.error(`[Muse] 接管模式没找到可用的指纹浏览器窗口（当前检测到 ${all.length} 个）。请先在 AdsPower/比特里把环境点「打开」。`);
+        process.exit(2);
+    }
+}
 
 // 代理轮换器（模块级，runOne 要用；下方 IIFE 里赋值）
 let rotator = null;
@@ -388,6 +407,14 @@ function classifyFinal(p) {
     if (/\/access/.test(url) || /waitlist|isn.t available in your country|尚未.*开放|加入等候/i.test(text)) {
         return 'region_blocked';
     }
+    // Meta 建号被拒（常见原因：邮箱域名被判临时邮 / 出口 IP 信誉 / 表单被空提交）
+    // 「can't create a new account right now」= 同一 IP/设备短时间建号过多被临时限流，换 IP + 冷却后重试
+    if (/can.t create a new account right now|暂时无法创建|新建账户/i.test(text)) {
+        return 'rate_limited';
+    }
+    if (/Something went wrong|aren.t able to create an account|无法创建账户|出现了问题/i.test(text)) {
+        return 'account_rejected';
+    }
     if (/完成账户创建|生日|birthday|create your account/i.test(text)) return 'profile_pending';
     return 'success';
 }
@@ -645,11 +672,12 @@ async function redeemInvite(page, index, shot, code) {
 }
 
 async function runOne(index) {
-    // 优先用 IIFE 里算好的 effectiveProxy（链式代理时指向本地入口），否则按 config 直连
-    const proxy = effectiveProxy !== null ? effectiveProxy : (config.proxyHost ? {
+    // 接管模式：浏览器自带代理，邮箱接口走本机直连（opcinbox 国内可直连）
+    // 其它模式：优先用 IIFE 里算好的 effectiveProxy（链式代理时指向本地入口），否则按 config 直连
+    const proxy = DRIVER === 'attach' ? null : (effectiveProxy !== null ? effectiveProxy : (config.proxyHost ? {
         host: config.proxyHost, port: config.proxyPort,
         username: config.proxyUsername, password: config.proxyPassword,
-    } : null);
+    } : null));
 
     const mailProvider = new MailProvider({
         baseUrl: config.mailBaseUrl,
@@ -683,7 +711,11 @@ async function runOne(index) {
         locale: 'en-US',
         timezone: 'America/New_York',
     };
-    if (DRIVER !== 'local') {
+    if (DRIVER === 'attach') {
+        // 接管已打开的指纹窗口：不建 profile、不改指纹、跑完只断开不关窗
+        browserOptions.attachPort = attachedProfile.port;
+        log(`[${index}/${COUNT}] 浏览器驱动: 接管指纹窗口 CDP 127.0.0.1:${attachedProfile.port}（${attachedProfile.name}｜lang=${attachedProfile.lang || '?'}）`);
+    } else if (DRIVER !== 'local') {
         // 指纹浏览器：profile 由驱动 API 创建（自带 profile 目录），不需要本机 userDataDir
         browserOptions.fingerprint = {
             kind: DRIVER,
@@ -698,7 +730,11 @@ async function runOne(index) {
     }
     const browserService = new BrowserService(proxy, browserOptions);
 
-    const shot = (name) => browserService.screenshot(`muse-reg-${index}-${name}.png`).catch(() => {});
+    // 截图加 15s 上限：接管真实指纹窗口时，页面有下拉浮层/忙渲染会让 captureScreenshot 卡死整轮
+    const shot = (name) => Promise.race([
+        browserService.screenshot(`muse-reg-${index}-${name}.png`),
+        new Promise((resolve) => setTimeout(resolve, 15000)),
+    ]).catch(() => {});
     const base = { index, mode: MODE, at: new Date().toISOString() };
 
     // 一号一节点：启动前先把出口切到下一个美国节点（失败则沿用当前节点，不中断）
@@ -728,9 +764,15 @@ async function runOne(index) {
         }
 
         // ===== 完整注册 =====
-        await mailProvider.createAddress();
-        const email = mailProvider.getEmail();
-        log(`[${index}/${COUNT}] 分配邮箱: ${email}`);
+        let email;
+        if (MANUAL_OTP && PROCESS_EMAIL) {
+            email = PROCESS_EMAIL;
+            log(`[${index}/${COUNT}] 手动模式，使用指定邮箱: ${email}`);
+        } else {
+            await mailProvider.createAddress();
+            email = mailProvider.getEmail();
+            log(`[${index}/${COUNT}] 分配邮箱: ${email}`);
+        }
 
         const filled = await browserService.page.evaluate((mail) => {
             const input = document.querySelector(
@@ -758,6 +800,28 @@ async function runOne(index) {
         });
         await SLEEP(8000);
 
+        if (MANUAL_OTP) {
+            // 手动模式：码在你自己信箱里，你在浏览器窗口里输入；脚本只等页面跳走
+            log(`[${index}/${COUNT}] 手动模式：请在浏览器窗口里查看 ${email} 的验证码并输入，然后点继续（最多等 6 分钟）`);
+            const deadline = Date.now() + 6 * 60 * 1000;
+            let advanced = false;
+            while (Date.now() < deadline) {
+                await SLEEP(5000);
+                const p = await dumpPage(browserService.page, '等手动验证码');
+                const text = p?.text || '';
+                if (/完成账户创建|生日|birthday|create your account|finish creating/i.test(text)) {
+                    advanced = true;
+                    log(`[${index}/${COUNT}] 手动验证码已通过，页面已进入资料页`);
+                    break;
+                }
+            }
+            if (!advanced) {
+                appendResult({ ...base, email, status: 'no_code', finalUrl: '' });
+                log(`[${index}/${COUNT}] 等待手动验证码超时（6 分钟），放弃该账号`);
+                return 'no_code';
+            }
+            await shot('code-filled');
+        } else {
         // 轮询验证码（最多 100 秒）
         let found = null;
         for (let i = 0; i < 20; i++) {
@@ -794,9 +858,10 @@ async function runOne(index) {
         log(`[${index}/${COUNT}] 验证码填入: ${filledCode === code ? 'OK' : '异常 -> ' + filledCode}`);
         await SLEEP(1500);
         await shot('code-filled');
+        }
 
         // 邮箱状态机：OTP 已提交 = 账号已创建 → 标 used，绝不再回池（opcinbox 重复分配会登录到同一个老账号）
-        if (mailProvider.provider === 'opcinbox' && mailProvider.markOpcSold) {
+        if (!MANUAL_OTP && mailProvider.provider === 'opcinbox' && mailProvider.markOpcSold) {
             try {
                 await mailProvider.markOpcSold(email);
                 log(`[${index}/${COUNT}] 邮箱已标记 used: ${email}`);
@@ -805,13 +870,26 @@ async function runOne(index) {
             }
         }
 
-        await browserService.page.evaluate(() => {
-            const btns = Array.from(document.querySelectorAll('button, [role="button"]'))
-                .filter(b => (b.innerText || '').trim().length > 0 && b.offsetParent !== null);
-            const confirm = btns.find(b => /确认|confirm|continue|继续/i.test(b.innerText || ''));
-            (confirm || btns[btns.length - 1])?.click();
-        });
-        await SLEEP(10000);
+        // Meta 填完验证码常常自动跳到生日页；若这里再盲目点一次「确认」，
+        // 点中的就是生日页的提交按钮（姓名/生日还是空的）→ Meta 直接拒建号
+        // "You aren't able to create an account based on the information you provided"。
+        // 所以先等页面自己跳，确认还在验证码页才点。
+        await SLEEP(4000);
+        const pAfterCode = await dumpPage(browserService.page, '验证码后');
+        const alreadyOnProfile = /完成账户创建|生日|birthday|create your account|finish/i.test(pAfterCode?.text || '')
+            || (pAfterCode?.inputs || []).some(i => /given-name|family-name/.test(i.autocomplete || ''))
+            || (pAfterCode?.inputs || []).some(i => /birthday|生日/i.test(`${i.placeholder || ''} ${i.ariaLabel || ''}`));
+        if (alreadyOnProfile) {
+            log(`[${index}/${COUNT}] 验证码后已自动进入资料页，跳过确认点击（避免空表单提交被拒）`);
+        } else {
+            await browserService.page.evaluate(() => {
+                const btns = Array.from(document.querySelectorAll('button, [role="button"]'))
+                    .filter(b => (b.innerText || '').trim().length > 0 && b.offsetParent !== null);
+                const confirm = btns.find(b => /确认|confirm|continue|继续/i.test(b.innerText || ''));
+                (confirm || btns[btns.length - 1])?.click();
+            });
+            await SLEEP(10000);
+        }
         const p3 = await dumpPage(browserService.page, '确认后');
         log(`[${index}/${COUNT}] 确认后: ${p3?.url}`);
 
@@ -825,9 +903,10 @@ async function runOne(index) {
             return status;
         }
 
-        const { generateRandomName } = require('../src/randomIdentity');
+        const { generateRandomName, generateBirthday } = require('../src/randomIdentity');
         const [first, last] = generateRandomName().split(' ');
-        log(`[${index}/${COUNT}] 随机姓名: ${first} ${last}`);
+        const bday = generateBirthday();
+        log(`[${index}/${COUNT}] 随机身份: ${first} ${last}｜生日 ${bday.year}-${bday.month}-${bday.day}`);
         await browserService.page.evaluate(([f, l]) => {
             const fill = (sel, val) => {
                 const el = document.querySelector(sel);
@@ -869,10 +948,19 @@ async function runOne(index) {
             log(`[${index}/${COUNT}] 下拉 ${opened} -> ${picked}`);
             await SLEEP(800);
         };
-        await pickDropdown('^\\d{4}$', '^1990$');
-        await pickDropdown('(月|January|February|March|April|May|June|July|August|September|October|November|December)', '^(May|5\\s*月)$');
-        await pickDropdown('^\\d{1,2}$', '^15$');
+        await pickDropdown('^\\d{4}$', `^${bday.year}$`);
+        await pickDropdown(`(${bday.monthName}|月|January|February|March|April|May|June|July|August|September|October|November|December)`,
+            `^(${bday.monthName}|${bday.month}\\s*月)$`);
+        await pickDropdown('^\\d{1,2}$', `^${bday.day}$`);
         await shot('profile-filled');
+
+        // 资料页还没提交就被拒（弹窗已在）→ 直接判死，不再空点提交
+        const preFinal = await dumpPage(browserService.page, '提交前');
+        if (classifyFinal(preFinal) === 'account_rejected') {
+            appendResult({ ...base, email, status: 'account_rejected', finalUrl: preFinal?.url });
+            log(`[${index}/${COUNT}] 终态: account_rejected（Meta 在建号阶段拒绝，资料页未提交） | ${preFinal?.text?.substring(0, 120)}`);
+            return 'account_rejected';
+        }
 
         await browserService.page.evaluate(() => {
             const btns = Array.from(document.querySelectorAll('button, [role="button"]'))
@@ -917,16 +1005,27 @@ async function runOne(index) {
     }
 
     // 链式代理：本机起 HTTP 代理，经上游(Clash)连目标代理(CliProxy)，绕大陆源 IP 限制
-    if (config.proxyChain && config.proxyHost && config.proxyUpstreamHost) {
+    // 接管模式不用它：指纹窗口自带美国代理，邮箱接口走本机直连即可
+    if (DRIVER !== 'attach' && config.proxyChain && config.proxyHost && config.proxyUpstreamHost) {
         try {
             const { startChainProxy } = require('../src/chainProxy');
+            // 粘性会话：CliProxy 账号默认「每请求换 IP」，多步注册会因 IP 漂移被判异常；
+            // 拼上 -sid-<唯一>-t-<分钟> 后整轮固定同一出口 IP
+            let targetUser = config.proxyUsername;
+            let stickyNote = '轮换IP';
+            if (config.proxyStickySession !== false && targetUser && !/-sid-/.test(targetUser)) {
+                const sid = config.proxyStickySid
+                    || ('muse' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+                targetUser = `${targetUser}-sid-${sid}-t-${config.proxyStickyMinutes || 15}`;
+                stickyNote = `粘性IP sid=${sid} 保持${config.proxyStickyMinutes || 15}分钟`;
+            }
             startChainProxy({
                 listenPort: config.proxyChainListenPort,
                 upstream: { host: config.proxyUpstreamHost, port: config.proxyUpstreamPort, type: config.proxyUpstreamType },
-                target: { host: config.proxyHost, port: config.proxyPort, username: config.proxyUsername, password: config.proxyPassword },
+                target: { host: config.proxyHost, port: config.proxyPort, username: targetUser, password: config.proxyPassword },
             });
             effectiveProxy = { host: '127.0.0.1', port: config.proxyChainListenPort };
-            log(`链式代理已启用: 浏览器/邮箱 → 127.0.0.1:${config.proxyChainListenPort} → 上游 ${config.proxyUpstreamHost}:${config.proxyUpstreamPort} → 目标 ${config.proxyHost}:${config.proxyPort}`);
+            log(`链式代理已启用: 浏览器/邮箱 → 127.0.0.1:${config.proxyChainListenPort} → 上游 ${config.proxyUpstreamHost}:${config.proxyUpstreamPort} → 目标 ${config.proxyHost}:${config.proxyPort}（${stickyNote}）`);
         } catch (e) {
             log('链式代理启动失败，回退直连代理: ' + e.message);
         }

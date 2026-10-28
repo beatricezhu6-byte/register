@@ -167,6 +167,11 @@ module.exports = {
     proxyUpstreamHost: config.proxyUpstreamHost || '',
     proxyUpstreamPort: parseInt(config.proxyUpstreamPort, 10) || 0,
     proxyUpstreamType: parseInt(config.proxyUpstreamType, 10) || 5,
+    // 粘性会话：CliProxy 默认账号是「每请求换 IP」，注册多步流程会因 IP 漂移被 Meta 拒；
+    // 开启后自动拼 -sid-<唯一标识>-t-<分钟>，整轮流程固定同一个出口 IP
+    proxyStickySession: parseBoolean(config.proxyStickySession, true),
+    proxyStickyMinutes: parseInt(config.proxyStickyMinutes, 10) || 15,
+    proxyStickySid: config.proxyStickySid || '',
 
     // OAuth
     oauthClientId: config.oauthClientId || 'app_EMoamEEZ73f0CkXaXp7hrann',
@@ -200,10 +205,15 @@ module.exports = {
     museProxyNodes: Array.isArray(config.museProxyNodes) ? config.museProxyNodes : [],
 
     // 浏览器驱动：local=本机 Chrome 直开；roxy/adspower/bit=指纹浏览器 API（一号一 profile 绑代理跑完删）
-    museDriver: ['local', 'roxy', 'adspower', 'bit'].includes(String(config.museDriver || '').toLowerCase())
+    // attach=接管「已经手动打开」的指纹浏览器（读 DevToolsActivePort 走 CDP，不需要商家 API）
+    museDriver: ['local', 'roxy', 'adspower', 'bit', 'attach'].includes(String(config.museDriver || '').toLowerCase())
         ? String(config.museDriver).toLowerCase()
         : 'local',
-    fingerprintOs: ['Windows', 'macOS'].includes(String(config.fingerprintOs || ''))
+    // 接管模式下固定连哪个 CDP 端口；0=自动挑最近打开的那个环境
+    museAttachPort: parseInt(config.museAttachPort, 10) || 0,
+    // 手动验证码模式：用真实邮箱注册，码由人手动输入（配合 --email=xxx --otp=manual）
+    museManualOtp: parseBoolean(config.museManualOtp, false),
+    fingerprintOs: ['Windows', 'macOS', 'Android'].includes(String(config.fingerprintOs || ''))
         ? String(config.fingerprintOs)
         : '',
 
