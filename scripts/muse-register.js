@@ -53,6 +53,8 @@ const DRIVER = ['local', 'roxy', 'adspower', 'bit'].includes(DRIVER_RAW) ? DRIVE
 
 // 代理轮换器（模块级，runOne 要用；下方 IIFE 里赋值）
 let rotator = null;
+// 最终生效的代理（模块级；开启链式代理时指向本地 127.0.0.1:port，否则为 config 直连代理）
+let effectiveProxy = null;
 
 // 指纹浏览器设置映射（config → 各客户端参数），driver=local 时为空
 function fingerprintSettings(kind, cfg) {
@@ -643,10 +645,11 @@ async function redeemInvite(page, index, shot, code) {
 }
 
 async function runOne(index) {
-    const proxy = config.proxyHost ? {
+    // 优先用 IIFE 里算好的 effectiveProxy（链式代理时指向本地入口），否则按 config 直连
+    const proxy = effectiveProxy !== null ? effectiveProxy : (config.proxyHost ? {
         host: config.proxyHost, port: config.proxyPort,
         username: config.proxyUsername, password: config.proxyPassword,
-    } : null;
+    } : null);
 
     const mailProvider = new MailProvider({
         baseUrl: config.mailBaseUrl,
@@ -911,6 +914,22 @@ async function runOne(index) {
         }
     } catch (e) {
         log('代理轮换初始化失败，使用单节点: ' + e.message);
+    }
+
+    // 链式代理：本机起 HTTP 代理，经上游(Clash)连目标代理(CliProxy)，绕大陆源 IP 限制
+    if (config.proxyChain && config.proxyHost && config.proxyUpstreamHost) {
+        try {
+            const { startChainProxy } = require('../src/chainProxy');
+            startChainProxy({
+                listenPort: config.proxyChainListenPort,
+                upstream: { host: config.proxyUpstreamHost, port: config.proxyUpstreamPort, type: config.proxyUpstreamType },
+                target: { host: config.proxyHost, port: config.proxyPort, username: config.proxyUsername, password: config.proxyPassword },
+            });
+            effectiveProxy = { host: '127.0.0.1', port: config.proxyChainListenPort };
+            log(`链式代理已启用: 浏览器/邮箱 → 127.0.0.1:${config.proxyChainListenPort} → 上游 ${config.proxyUpstreamHost}:${config.proxyUpstreamPort} → 目标 ${config.proxyHost}:${config.proxyPort}`);
+        } catch (e) {
+            log('链式代理启动失败，回退直连代理: ' + e.message);
+        }
     }
 
     const tally = {};

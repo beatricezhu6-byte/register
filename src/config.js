@@ -160,6 +160,14 @@ module.exports = {
     proxyUsername: config.proxyUsername || envProxy?.username || '',
     proxyPassword: config.proxyPassword || envProxy?.password || '',
 
+    // 链式代理：本机起 HTTP 代理，先经上游(如 Clash)再连目标代理(如 Cliproxy)，绕大陆源 IP 限制
+    // 开启后浏览器/邮箱统一走 127.0.0.1:proxyChainListenPort，由本地代理内部串联 上游→目标
+    proxyChain: parseBoolean(config.proxyChain, false),
+    proxyChainListenPort: parseInt(config.proxyChainListenPort, 10) || 8899,
+    proxyUpstreamHost: config.proxyUpstreamHost || '',
+    proxyUpstreamPort: parseInt(config.proxyUpstreamPort, 10) || 0,
+    proxyUpstreamType: parseInt(config.proxyUpstreamType, 10) || 5,
+
     // OAuth
     oauthClientId: config.oauthClientId || 'app_EMoamEEZ73f0CkXaXp7hrann',
     oauthRedirectPort: parseInt(config.oauthRedirectPort, 10) || 1455,
