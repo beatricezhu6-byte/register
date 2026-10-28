@@ -72,6 +72,7 @@ function proxyInfo(proxy) {
         port: parseInt(proxy.port, 10) || 0,
         username: String(proxy.username || ''),
         password: String(proxy.password || ''),
+        type: String(proxy.type || ''),
     };
 }
 
@@ -289,19 +290,33 @@ class BitBrowserClient {
 
     async createProfile(name, proxy) {
         const p = proxyInfo(proxy);
+        // 兼容两代比特浏览器 API：新版用 /browser/add 且 proxyMethod 为数字(0=直连,1=自定义)，
+        // 老版用 /browser/create 且 proxyMethod 为字符串。先试新版，404 再回落老版。
         const body = {
             name,
-            proxyMethod: p ? 'custom' : 'noproxy',
+            proxyMethod: p ? 1 : 0,
             browserFingerPrint: { randomFingerprint: true },
         };
         if (p) {
-            body.proxyType = 'socks5';
+            body.proxyType = p.type || 'http';
             body.host = p.host;
-            body.port = p.port;
+            body.port = String(p.port);
             body.proxyUserName = p.username;
             body.proxyPassword = p.password;
+        } else {
+            body.proxyType = 'noproxy';
         }
-        const data = await this.post('/browser/create', body);
+        let data;
+        try {
+            data = await this.post('/browser/add', body);
+        } catch (e) {
+            if (e?.response?.status === 404) {
+                const legacy = { ...body, proxyMethod: p ? 'custom' : 'noproxy' };
+                data = await this.post('/browser/create', legacy);
+            } else {
+                throw e;
+            }
+        }
         const id = data?.data?.id || data?.id;
         if (!id) throw errorWithResponse(`比特浏览器创建 profile 失败: 未返回 id`, data);
         return String(id);

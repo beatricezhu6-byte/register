@@ -51,6 +51,9 @@ const MODE = ['full', 'probe', 'api'].includes(MODE_RAW) ? MODE_RAW : 'full';
 const DRIVER_RAW = String(getArg('driver', config.museDriver || 'local')).toLowerCase();
 const DRIVER = ['local', 'roxy', 'adspower', 'bit'].includes(DRIVER_RAW) ? DRIVER_RAW : 'local';
 
+// 代理轮换器（模块级，runOne 要用；下方 IIFE 里赋值）
+let rotator = null;
+
 // 指纹浏览器设置映射（config → 各客户端参数），driver=local 时为空
 function fingerprintSettings(kind, cfg) {
     if (kind === 'roxy') {
@@ -900,7 +903,6 @@ async function runOne(index) {
     log(`模式=${MODE}，数量=${COUNT}，邮箱后端=${config.mailProvider}，邀请码=${describeInviteStrategy()}，结果文件=${RESULT_FILE}`);
 
     // 代理轮换器（本机 Clash 多节点，一号一节点）；不可用时退化为单节点
-    let rotator = null;
     try {
         rotator = ProxyRotator.fromConfig(config);
         if (rotator) {

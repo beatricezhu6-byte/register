@@ -185,6 +185,12 @@ module.exports = {
         .map(c => String(c || '').trim().replace(/\s+/g, '').toUpperCase())
         .filter(Boolean))],
 
+    // 代理轮换（本机 Clash 多节点，一号一节点；museRotateProxy 必须显式 true 才启用，避免误开）
+    museRotateProxy: config.museRotateProxy === true,
+    museProxyGroup: config.museProxyGroup || '',
+    museClashConfigDir: config.museClashConfigDir || '',
+    museProxyNodes: Array.isArray(config.museProxyNodes) ? config.museProxyNodes : [],
+
     // 浏览器驱动：local=本机 Chrome 直开；roxy/adspower/bit=指纹浏览器 API（一号一 profile 绑代理跑完删）
     museDriver: ['local', 'roxy', 'adspower', 'bit'].includes(String(config.museDriver || '').toLowerCase())
         ? String(config.museDriver).toLowerCase()
