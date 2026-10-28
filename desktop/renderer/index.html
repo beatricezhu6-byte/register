@@ -220,6 +220,7 @@
                   <option value="">随机</option>
                   <option value="Windows">Windows</option>
                   <option value="macOS">macOS</option>
+                  <option value="Android">Android</option>
                 </select>
               </label>
             </div>
@@ -489,7 +490,7 @@
       <div class="modal-header">
         <div>
           <h3 id="cardImportTitle">导入银行卡</h3>
-          <p class="modal-subtitle">每行一条，8 段用 ---- 分隔；重复卡号仅更新凭据（保留用量统计）；卡号需通过 Luhn 校验，# 开头行忽略</p>
+          <p class="modal-subtitle">每行一条，8 段（卡号----有效期----CVV----姓名----街道----城市----州----邮编）；分隔符兼容 ---- / | / tab / 逗号，尾部多余字段（如余额）自动忽略；重复卡号仅更新凭据（保留用量）；卡号需过 Luhn 校验，# 开头行忽略</p>
         </div>
         <button class="ghost-button small" id="cardImportCloseBtn" aria-label="关闭">关闭</button>
       </div>
@@ -505,7 +506,7 @@
           <span class="fmt-chip">邮编</span>
         </div>
         <div class="import-editor">
-          <textarea id="cardImportText" class="outlook-textarea" rows="6" spellcheck="false" placeholder="4111111111111111----12/27----123----ZHANG SAN----123 Main St----Springfield----IL----62704&#10;# 账单地址需与发卡行预留地址一致，否则容易被风控拒绝"></textarea>
+          <textarea id="cardImportText" class="outlook-textarea" rows="6" spellcheck="false" placeholder="4111111111111111----12/27----123----ZHANG SAN----123 Main St----Springfield----IL----62704&#10;# 每行一条，8 段；分隔符兼容 ---- / | / tab / 逗号（尾部余额等自动忽略）"></textarea>
           <div class="import-editor-meta">
             <span class="import-line-count" id="cardLineCount">已识别 <strong>0</strong> 条卡</span>
             <button class="text-link-btn" id="cardClearInputBtn" type="button">清空输入</button>

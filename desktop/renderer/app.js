@@ -745,7 +745,16 @@ function updateCardLineCount() {
   const text = $('#cardImportText').value;
   const lines = text.split(/\r?\n/).filter(line => {
     const trimmed = line.trim();
-    return trimmed && !trimmed.startsWith('#') && trimmed.includes('----');
+    if (!trimmed || trimmed.startsWith('#')) return false;
+    const sep = /----/.test(trimmed) ? '----'
+      : trimmed.includes('|') ? '|'
+      : trimmed.includes('\t') ? '\t'
+      : trimmed.includes(';') ? ';'
+      : trimmed.includes(',') ? ','
+      : /\s{2,}/.test(trimmed) ? /\s{2,}/ : null;
+    if (!sep) return false;
+    const first = (sep instanceof RegExp ? trimmed.split(sep)[0] : trimmed.split(sep)[0] || '').replace(/[\s-]/g, '');
+    return /^\d{13,19}$/.test(first);
   });
   const counter = $('#cardLineCount');
   if (counter) counter.innerHTML = `已识别 <strong>${lines.length}</strong> 条卡`;

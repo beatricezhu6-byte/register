@@ -107,7 +107,7 @@ function safeConfig(config = {}) {
     // 浏览器驱动：local=本机 Chrome 直开；roxy/adspower/bit=指纹浏览器 API（一号一 profile 绑代理跑完删）
     museDriver: ['local', 'roxy', 'adspower', 'bit'].includes(String(config.museDriver || '').toLowerCase())
       ? String(config.museDriver).toLowerCase() : 'local',
-    fingerprintOs: ['Windows', 'macOS'].includes(String(config.fingerprintOs || '')) ? String(config.fingerprintOs) : '',
+    fingerprintOs: ['Windows', 'macOS', 'Android'].includes(String(config.fingerprintOs || '')) ? String(config.fingerprintOs) : '',
     // RoxyBrowser 指纹浏览器
     roxyApiBase: config.roxyApiBase || 'http://127.0.0.1:50100',
     roxyApiToken: config.roxyApiToken || '',

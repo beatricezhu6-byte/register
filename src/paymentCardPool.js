@@ -38,10 +38,33 @@ function mask(number) {
     return s.length >= 4 ? '****' + s.slice(-4) : s;
 }
 
-/** 解析一行导入：卡号----MM/YY----CVV----姓名----街道----城市----州----邮编 */
+/** 探测一行用的分隔符：显式分隔符优先，多空格（2+）兜底；单空格/无分隔符返回 null（避免误判地址/姓名内的空格） */
+function detectSeparator(raw) {
+    if (raw.includes('----')) return '----';
+    if (raw.includes('|')) return '|';
+    if (raw.includes('\t')) return '\t';
+    if (raw.includes(';')) return ';';
+    if (raw.includes(',')) return ',';
+    if (/\s{2,}/.test(raw)) return /\s{2,}/;
+    return null;
+}
+
+/**
+ * 解析一行导入：卡号·有效期·CVV·姓名·街道·城市·州·邮编
+ * 分隔符兼容 ---- / | / tab / ; / , / 多空格；按位置取前 8 段，尾部多余字段（如余额）自动忽略。
+ */
 function parseLine(line, maxUse) {
-    const parts = String(line || '').split('----').map(s => s.trim());
-    if (parts.length < 8) return { ok: false, error: '字段不足 8 段（卡号----有效期----CVV----姓名----街道----城市----州----邮编）' };
+    const raw = String(line || '').trim();
+    if (!raw) return { ok: false, error: '空行' };
+    const sep = detectSeparator(raw);
+    if (!sep) {
+        return { ok: false, error: '未识别分隔符（支持 ---- / | / tab / ; / , / 多空格；格式：卡号----有效期----CVV----姓名----街道----城市----州----邮编）' };
+    }
+    const parts = (sep instanceof RegExp ? raw.split(sep) : raw.split(sep)).map(s => s.trim());
+    if (parts.length < 8) {
+        const label = sep === '----' ? '----' : (sep instanceof RegExp ? '多空格' : sep);
+        return { ok: false, error: `字段不足 8 段（需：卡号----有效期----CVV----姓名----街道----城市----州----邮编；当前用[${label}]分隔得到 ${parts.length} 段，多余字段如余额会自动忽略）` };
+    }
     const [number, expiry, cvv, name, street, city, state, zip] = parts;
     if (!/^\d{13,19}$/.test(number)) return { ok: false, error: '卡号格式不正确' };
     if (!luhnOk(number)) return { ok: false, error: '卡号未通过 Luhn 校验（可能粘贴错误）' };
