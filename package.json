@@ -6,7 +6,7 @@
   "type": "commonjs",
   "scripts": {
     "start": "electron .",
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node tests/invariants.test.js",
     "cli": "node index.js",
     "check:desktop": "node --check desktop/main.js && node --check desktop/preload.js && node --check desktop/renderer/app.js",
     "dist": "electron-builder --win",
