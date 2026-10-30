@@ -40,7 +40,8 @@ class BrowserService {
             incognito: browserOptions.incognito ?? config.browserIncognito ?? true,
             clearChatGptSession: browserOptions.clearChatGptSession ?? config.browserClearChatGptSession ?? false,
             // 地区伪装：locale 控制 --lang/Accept-Language/navigator.language，timezone 覆盖 CDP 时区
-            locale: browserOptions.locale || 'zh-CN',
+            // 留空 = launch 时按 GeoIP 自动匹配（museGeoIp 开启时）或回退 zh-CN
+            locale: browserOptions.locale || '',
             timezone: browserOptions.timezone || '',
             // 指纹浏览器驱动：{ kind:'roxy'|'adspower'|'bit', settings, deleteAfterRun }
             // 配置后走指纹浏览器 API 建 profile（绑当前代理）→ open → puppeteer connectOverCDP
@@ -55,8 +56,10 @@ class BrowserService {
 
     /**
      * 启动浏览器：接管已开窗口 > 指纹浏览器驱动 > 本机 Chrome
+     * 启动前先解析 locale/timezone：显式指定 > GeoIP 自动匹配（按出口 IP 实际地理）> 回退 zh-CN
      */
     async launch() {
+        await this._resolveGeoLocale();
         if (this.browserOptions.attachPort) {
             return attachLauncher.launchAttached(this);
         }
@@ -64,6 +67,30 @@ class BrowserService {
             return fingerprintLauncher.launchFingerprint(this);
         }
         return localLauncher.launchLocal(this);
+    }
+
+    /** GeoIP 自动匹配（port 参考包 cloakbrowser geoip 思路）：按出口 IP 实际地理设 locale/timezone */
+    async _resolveGeoLocale() {
+        const opts = this.browserOptions;
+        if (opts.locale || opts.timezone || !config.museGeoIp) {
+            if (!opts.locale) opts.locale = 'zh-CN';
+            return;
+        }
+        try {
+            const { detectExitGeo, localeForGeo } = require('./geoIp');
+            const geo = await detectExitGeo(this.proxy || null, { timeout: 6 });
+            if (geo && (geo.country || geo.timezone)) {
+                const loc = localeForGeo(geo);
+                if (loc.locale) opts.locale = loc.locale;
+                if (loc.timezone) opts.timezone = loc.timezone;
+                console.log(`[Browser] GeoIP 自动匹配: ip=${geo.ip || '?'} 国家=${geo.country} 城市=${geo.city || '?'} locale=${opts.locale} 时区=${opts.timezone || '?'}（出口 ${geo.org || '未知'}）`);
+            } else {
+                console.log('[Browser] GeoIP 探测失败，使用默认 locale');
+            }
+        } catch (e) {
+            console.warn(`[Browser] GeoIP 检测异常，使用默认 locale: ${e.message}`);
+        }
+        if (!opts.locale) opts.locale = 'zh-CN';
     }
 
     /**

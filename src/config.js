@@ -154,6 +154,26 @@ module.exports = {
     outlookPoolFile: config.outlookPoolFile || 'outlook-accounts.json',
     outlookUseProxy: config.outlookUseProxy !== false,
 
+    // 可信邮箱多源调度（port 参考包机制：默认 outlook、不用 opcinbox）
+    // 逗号分隔多来源按顺序兜底: "outlook,imap,cloudflare_domain"
+    emailSource: config.emailSource || 'outlook',
+    outlookFetchMode: config.outlookFetchMode || 'auto', // auto | graph | imap
+    otpPollInterval: parseInt(config.otpPollInterval, 10) || 2,
+    otpMaxWait: parseInt(config.otpMaxWait, 10) || 360, // Meta 发码偶发延迟 2-3 分钟
+    otpSettleSeconds: parseInt(config.otpSettleSeconds, 10) || 2,
+    // Cloudflare 域名邮箱（域名收信转发到 QQ 邮箱，IMAP 取码）
+    emailDomain: config.emailDomain || '',
+    qqImapServer: config.qqImapServer || 'imap.qq.com',
+    qqImapPort: parseInt(config.qqImapPort, 10) || 993,
+    qqImapEmail: config.qqImapEmail || '',
+    qqImapPassword: config.qqImapPassword || '',
+
+    // GeoIP 自动匹配：按出口 IP 实际地理设 locale/timezone（替代写死 America/New_York）
+    museGeoIp: config.museGeoIp !== false,
+    ipGeoEndpoints: Array.isArray(config.ipGeoEndpoints) && config.ipGeoEndpoints.length > 0
+        ? config.ipGeoEndpoints
+        : ['https://ipinfo.io/json', 'https://api.ip.sb/geoip', 'http://ip-api.com/json/'],
+
     // 代理
     proxyHost: config.proxyHost || envProxy?.host || '',
     proxyPort: parseInt(config.proxyPort, 10) || envProxy?.port || 0,

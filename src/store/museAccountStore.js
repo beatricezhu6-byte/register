@@ -38,7 +38,18 @@ function ensureInit() {
         // 镜像与 list() 用同一套 omit-empty 语义，保证形状一致
         fromRow: rowToRecord,
     });
+    _ensureTaskIdColumn();
     initialized = true;
+}
+
+/** 幂等落库支撑：task_id 列 + 唯一索引（同一任务结果绝不记两次） */
+function _ensureTaskIdColumn() {
+    const db = getDb();
+    const cols = db.prepare('PRAGMA table_info(muse_accounts)').all().map((c) => c.name);
+    if (!cols.includes('task_id')) {
+        db.exec("ALTER TABLE muse_accounts ADD COLUMN task_id TEXT DEFAULT ''");
+    }
+    db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_muse_task ON muse_accounts(task_id) WHERE task_id <> ''");
 }
 
 function safeParse(text) {
@@ -63,17 +74,19 @@ function rowToRecord(row) {
     };
 }
 
-/** 追加一条账号记录（事务 + 镜像） */
+/** 追加一条账号记录（事务 + 镜像；带 taskId 时幂等，重复写直接忽略返回 false） */
 function append(record) {
     ensureInit();
     const db = getDb();
+    const taskId = String(record.taskId || '');
     const stmt = db.prepare(`
-        INSERT INTO ${TABLE} (index_num, mode, at, email, status, final_url, error, node, access_token, account_id, own_invite_code, invite_json, card_json)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT ${taskId ? 'OR IGNORE' : ''} INTO ${TABLE} (index_num, mode, at, email, status, final_url, error, node, access_token, account_id, own_invite_code, invite_json, card_json, task_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     db.exec('BEGIN IMMEDIATE');
+    let inserted = true;
     try {
-        stmt.run(
+        const info = stmt.run(
             Number(record.index) || 0,
             record.mode || '',
             record.at || new Date().toISOString(),
@@ -87,13 +100,16 @@ function append(record) {
             record.ownInviteCode || '',
             record.invite ? JSON.stringify(record.invite) : '',
             record.card ? JSON.stringify(record.card) : '',
+            taskId,
         );
+        inserted = info.changes > 0;
         db.exec('COMMIT');
     } catch (error) {
         try { db.exec('ROLLBACK'); } catch (_) {}
         throw error;
     }
-    mirror();
+    if (inserted) mirror();
+    return inserted;
 }
 
 /** 全部记录（按写入顺序） */

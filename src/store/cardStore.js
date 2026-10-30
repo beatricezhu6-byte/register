@@ -7,6 +7,7 @@
  */
 const path = require('path');
 const { DATA_DIR, getDb, migrateAndMirror, mirrorTable } = require('./db');
+const { encryptField, decryptField, hashField } = require('../cryptoBox');
 
 const TABLE = 'cards';
 const JSON_FILE = path.join(DATA_DIR, 'payment-cards.json');
@@ -39,9 +40,9 @@ function ensureInit() {
         }),
         fromRow: (r) => ({
             id: r.id,
-            number: r.number,
+            number: decryptField(r.number),
             expiry: r.expiry,
-            cvv: r.cvv,
+            cvv: decryptField(r.cvv),
             name: r.name,
             street: r.street,
             city: r.city,
@@ -55,7 +56,35 @@ function ensureInit() {
             updatedAt: r.updated_at || '',
         }),
     });
+    _ensureCryptoColumns();
     initialized = true;
+    mirror(); // 加密迁移后立刻刷一次脱敏镜像，避免旧明文残留在 payment-cards.json
+}
+
+/**
+ * 加密列保障：number_hash（等值查找用 HMAC）+ 存量明文卡号/CVV 一次性加密迁移。
+ * number_hash 为空时按明文/密文原值回填哈希（兼容迁移中途）。
+ */
+function _ensureCryptoColumns() {
+    const db = getDb();
+    const cols = db.prepare("PRAGMA table_info(cards)").all().map((c) => c.name);
+    if (!cols.includes('number_hash')) {
+        db.exec("ALTER TABLE cards ADD COLUMN number_hash TEXT DEFAULT ''");
+    }
+    const rows = db.prepare("SELECT id, number, cvv, number_hash FROM cards WHERE number_hash='' OR number NOT LIKE 'enc:v1:%'").all();
+    if (rows.length === 0) return;
+    const upd = db.prepare("UPDATE cards SET number=?, cvv=?, number_hash=? WHERE id=?");
+    db.exec('BEGIN IMMEDIATE');
+    try {
+        for (const r of rows) {
+            const plainNumber = decryptField(r.number) || r.number;
+            upd.run(encryptField(plainNumber), encryptField(r.cvv || ''), hashField(plainNumber), r.id);
+        }
+        db.exec('COMMIT');
+    } catch (e) {
+        try { db.exec('ROLLBACK'); } catch (_) {}
+        throw e;
+    }
 }
 
 function mirror() {
@@ -63,17 +92,21 @@ function mirror() {
     const db = getDb();
     const rows = db.prepare(`SELECT ${COLUMNS.join(',')} FROM ${TABLE} ORDER BY imported_at, rowid`).all();
     const { writeJsonAtomic } = require('./db');
-    writeJsonAtomic(JSON_FILE, rows.map((r) => ({
-        id: r.id, number: r.number, expiry: r.expiry, cvv: r.cvv, name: r.name,
-        street: r.street, city: r.city, state: r.state, zip: r.zip,
-        status: r.status, useCount: r.use_count, maxUse: r.max_use,
-        lastError: r.last_error || '', importedAt: r.imported_at || '', updatedAt: r.updated_at || '',
-    })));
+    // 镜像脱敏：卡号只留后 4 位，CVV 不落明文（真实凭据从 DB 解密取用）
+    writeJsonAtomic(JSON_FILE, rows.map((r) => {
+        const plain = decryptField(r.number) || r.number;
+        return {
+            id: r.id, number: plain ? '****' + String(plain).slice(-4) : '', expiry: r.expiry, cvv: r.cvv ? '***' : '', name: r.name,
+            street: r.street, city: r.city, state: r.state, zip: r.zip,
+            status: r.status, useCount: r.use_count, maxUse: r.max_use,
+            lastError: r.last_error || '', importedAt: r.imported_at || '', updatedAt: r.updated_at || '',
+        };
+    }));
 }
 
 function rowToCard(r) {
     return {
-        id: r.id, number: r.number, expiry: r.expiry, cvv: r.cvv, name: r.name,
+        id: r.id, number: decryptField(r.number) || r.number, expiry: r.expiry, cvv: decryptField(r.cvv) || r.cvv, name: r.name,
         street: r.street, city: r.city, state: r.state, zip: r.zip,
         status: r.status, useCount: r.use_count, maxUse: r.max_use,
         lastError: r.last_error || '', importedAt: r.imported_at || '', updatedAt: r.updated_at || '',
@@ -87,23 +120,25 @@ function listAll() {
     return db.prepare(`SELECT ${COLUMNS.join(',')} FROM ${TABLE} ORDER BY imported_at, rowid`).all().map(rowToCard);
 }
 
-/** 导入/更新多张卡（按卡号去重，重复仅更新凭据保留用量），返回 {added, updated} */
+/** 导入/更新多张卡（按卡号哈希去重，重复仅更新凭据保留用量），返回 {added, updated}；卡号/CVV 加密落库 */
 function upsertCards(cards) {
     ensureInit();
     const db = getDb();
     const insert = db.prepare(`INSERT INTO ${TABLE} (${COLUMNS.join(',')}) VALUES (${COLUMNS.map(() => '?').join(',')})`);
-    const update = db.prepare(`UPDATE ${TABLE} SET expiry=?, cvv=?, name=?, street=?, city=?, state=?, zip=?, max_use=?, last_error='', updated_at=? WHERE number=?`);
+    const update = db.prepare(`UPDATE ${TABLE} SET expiry=?, cvv=?, name=?, street=?, city=?, state=?, zip=?, max_use=?, last_error='', updated_at=? WHERE number_hash=?`);
     let added = 0;
     let updated = 0;
     db.exec('BEGIN IMMEDIATE');
     try {
         for (const card of cards) {
-            const existing = db.prepare('SELECT id FROM cards WHERE number=?').get(card.number);
+            const numberHash = hashField(card.number);
+            const existing = db.prepare('SELECT id FROM cards WHERE number_hash=?').get(numberHash);
             if (existing) {
-                update.run(card.expiry, card.cvv, card.name, card.street || '', card.city || '', card.state || '', card.zip || '', card.maxUse, card.updatedAt, card.number);
+                update.run(card.expiry, encryptField(card.cvv), card.name, card.street || '', card.city || '', card.state || '', card.zip || '', card.maxUse, card.updatedAt, numberHash);
                 updated += 1;
             } else {
-                insert.run(card.id, card.number, card.expiry, card.cvv, card.name, card.street || '', card.city || '', card.state || '', card.zip || '', 'available', 0, card.maxUse, '', card.importedAt, card.updatedAt);
+                insert.run(card.id, encryptField(card.number), card.expiry, encryptField(card.cvv), card.name, card.street || '', card.city || '', card.state || '', card.zip || '', 'available', 0, card.maxUse, '', card.importedAt, card.updatedAt);
+                db.prepare('UPDATE cards SET number_hash=? WHERE id=?').run(numberHash, card.id);
                 added += 1;
             }
         }

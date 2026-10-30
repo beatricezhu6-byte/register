@@ -27,6 +27,7 @@
     "dotenv": "^16.4.7",
     "https-proxy-agent": "^9.1.0",
     "imapflow": "^1.7.8",
+    "mailparser": "^3.14.1",
     "puppeteer-core": "^24.40.0",
     "puppeteer-real-browser": "^1.4.4",
     "socks-proxy-agent": "^10.1.0",
@@ -78,7 +79,9 @@
       "target": [
         {
           "target": "portable",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },

@@ -990,7 +990,9 @@ class MailProvider {
                     timeout: 60000,
                 }
             ),
-            { attempts: 4, baseDelayMs: 2000 }
+            // 外层 OTP 轮询已有 20 轮×5s 兜底重试；内层只留 2 次，避免偶发断流时
+            // 4 连发重试把 opcinbox 砸出 ECONNRESET 雪崩（直连本身稳定，诊断已证）。
+            { attempts: 2, baseDelayMs: 1500 }
         );
         const data = response.data || {};
         if (!data.ok) {

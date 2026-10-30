@@ -61,3 +61,17 @@ mail_token.txt
 # 运行时日志（控制台 Tee 输出）
 _run_*.txt
 _run_*.log
+
+# 邮箱/卡池镜像（含凭据，只留本地）
+outlook-accounts.json
+imap-accounts.json
+domain-accounts.json
+payment-cards.json
+
+# 运行时产物（探针/诊断/参考包源码）
+muse-dom-*.json
+muse-net-*.json
+muse-src-report.json
+muse-src/
+access-probe-*.png
+_manual_confirm_log.txt
