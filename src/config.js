@@ -122,7 +122,10 @@ const phoneCountries = normalizePhoneCountries(
         ? config.phoneCountries
         : DEFAULT_PHONE_COUNTRIES
 );
-const mailDomains = normalizeMailDomains(config.mailDomains, config.mailDomain);\nconst defaultChromePath = process.platform === 'win32'\n    ? path.join(process.env.PROGRAMFILES || 'C:\\\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe')\n    : 'google-chrome-stable';
+const mailDomains = normalizeMailDomains(config.mailDomains, config.mailDomain);
+const defaultChromePath = process.platform === 'win32'
+    ? path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe')
+    : 'google-chrome-stable';
 
 module.exports = {
     // 接码服务商（herosms | nexsms | grizzly）与各平台凭据
