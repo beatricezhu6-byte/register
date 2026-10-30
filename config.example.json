@@ -23,7 +23,7 @@
   "proxyUsername": "",
   "proxyPassword": "",
   "useChrome": true,
-  "chromePath": "C:\\\\Program Files\\\\Google\\\\Chrome\\\\Application\\\\chrome.exe",
+  "chromePath": "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
   "browserUserDataDir": "browser-profile",
   "browserIncognito": false,
   "browserClearChatGptSession": false,
