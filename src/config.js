@@ -122,7 +122,7 @@ const phoneCountries = normalizePhoneCountries(
         ? config.phoneCountries
         : DEFAULT_PHONE_COUNTRIES
 );
-const mailDomains = normalizeMailDomains(config.mailDomains, config.mailDomain);
+const mailDomains = normalizeMailDomains(config.mailDomains, config.mailDomain);\nconst defaultChromePath = process.platform === 'win32'\n    ? path.join(process.env.PROGRAMFILES || 'C:\\\\Program Files', 'Google', 'Chrome', 'Application', 'chrome.exe')\n    : 'google-chrome-stable';
 
 module.exports = {
     // 接码服务商（herosms | nexsms | grizzly）与各平台凭据
@@ -203,7 +203,7 @@ module.exports = {
 
     // 浏览器
     useChrome: config.useChrome !== false,
-    chromePath: config.chromePath || 'google-chrome-stable',
+    chromePath: config.chromePath || defaultChromePath,
     browserUserDataDir: resolveProjectPath(config.browserUserDataDir || ''),
     browserIncognito: parseBoolean(config.browserIncognito, true),
     browserClearChatGptSession: parseBoolean(config.browserClearChatGptSession, false),
