@@ -121,6 +121,6 @@ const check = (name, fn) => Promise.resolve().then(fn).then(() => { passed += 1;
         assert.strictEqual(calls, 2, 'done 状态幂等跳过');
     });
 
-    console.log(`\n结果: ${passed} 通过, ${failed} 失败`);
+    console.log('T5 平台默认配置');\n    await check('Windows 默认 Chrome 路径使用 chrome.exe', () => {\n        if (process.platform !== 'win32') return;\n        const config = require('../src/config');\n        assert.notStrictEqual(config.chromePath, 'google-chrome-stable');\n        assert.match(config.chromePath, /chrome\\.exe$/i);\n    });\n\n    console.log(`\n结果: ${passed} 通过, ${failed} 失败`);
     process.exit(failed > 0 ? 1 : 0);
 })();
