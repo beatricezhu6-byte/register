@@ -1,9 +1,9 @@
 @echo off
 chcp 65001 >nul
 title Muse Full Registration Test
-cd /d "C:\Users\Administrator\.workbuddy\2026-10-21-11-51-51\master"
-set GPT_REGISTER_DATA_DIR=C:\Users\Administrator\AppData\Roaming\gpt-register-pro
-set NODE=C:\Users\Administrator\.workbuddy\binaries\node\versions\22.22.2\node.exe
+cd /d "%~dp0"
+set GPT_REGISTER_DATA_DIR=%APPDATA%\gpt-register-pro
+set NODE=node
 echo ============================================================
 echo   Muse Full Registration Test
 echo   Chain: 127.0.0.1:8899  -^>  Clash 7897  -^>  CliProxy US

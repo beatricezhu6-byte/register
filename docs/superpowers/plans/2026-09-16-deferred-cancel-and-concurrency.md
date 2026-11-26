@@ -516,7 +516,7 @@ Expected: 主流程不因该号码阻塞；后台在到点后完成取消。
 
 - [ ] **Step 5: 记入项目记忆**
 
-把「PHONE_ALREADY_REGISTERED 改后台延迟 2 分钟取消，不阻塞本轮；并发注册默认 3 可配」这则约定追加到 `c:\Users\18430\.trae-cn\memory\projects\<项目>\project_memory.md` 的 Engineering Conventions 一节（保留既有条目；若目录路径不确定，可省略并不阻塞交付）。
+把「PHONE_ALREADY_REGISTERED 改后台延迟 2 分钟取消，不阻塞本轮；并发注册默认 3 可配」这则约定追加到 `.trae-cn/memory/projects/<项目>/project_memory.md` 的 Engineering Conventions 一节（保留既有条目；若目录路径不确定，可省略并不阻塞交付）。
 
 ---
 

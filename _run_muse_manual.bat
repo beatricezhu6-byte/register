@@ -1,9 +1,9 @@
 @echo off
 chcp 65001 >nul
 title Muse Register - Manual OTP (your own mailbox)
-cd /d "C:\Users\Administrator\.workbuddy\2026-10-21-11-51-51\master"
-set GPT_REGISTER_DATA_DIR=C:\Users\Administrator\AppData\Roaming\gpt-register-pro
-set NODE=C:\Users\Administrator\.workbuddy\binaries\node\versions\22.22.2\node.exe
+cd /d "%~dp0"
+set GPT_REGISTER_DATA_DIR=%APPDATA%\gpt-register-pro
+set NODE=node
 
 if "%~1"=="" (
   echo.

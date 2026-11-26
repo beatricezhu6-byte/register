@@ -7,7 +7,7 @@
 #    powershell -ExecutionPolicy Bypass -File sync-tokens-to-cliproxyapi.ps1
 #    参数：
 #      -TokenDir   token 来源目录，默认 .\tokens
-#      -AuthDir    CLIProxyAPI auth-dir，默认 C:\Users\18430\.cli-proxy-api
+#      -AuthDir    CLIProxyAPI auth-dir，默认 $env:USERPROFILE\.cli-proxy-api
 #      -Force      覆盖 auth-dir 中已存在的同名文件
 #
 #  说明：
@@ -23,7 +23,7 @@
 
 param(
     [string]$TokenDir = ".\tokens",
-    [string]$AuthDir  = "C:\Users\18430\.cli-proxy-api",
+    [string]$AuthDir  = "$env:USERPROFILE\.cli-proxy-api",
     [switch]$Force
 )
 
