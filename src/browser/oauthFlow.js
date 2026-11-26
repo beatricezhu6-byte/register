@@ -304,7 +304,7 @@ async function oauthLoginAndAuthorize(service, opts) {
 
         // 0.3 纯邮箱注册流撞上「登录密码页」（/log-in/password）＝ create-account 输完邮箱
         //     被重定向来要密码——该邮箱早已注册过 OpenAI 账号（域名邮箱库存里混着的烧毁号，
-        //     见 2026-10-23 实跑：stevenw173 未标记 sold 被再次分配）。必须立即上抛标记无效，
+        //     见 2026-10-23 实跑：账号未标记 sold 被再次分配）。必须立即上抛标记无效，
         //     不能拿随机生成的密码反复试错空转（那会在密码错误页死循环到超时）。
         //     仅对纯邮箱注册流生效：手机注册+邮箱密码登录的合法流程也会走该页且密码是正确的。
         if (loginMethod === 'email' && isNewEmailRegistration && /\/log-in\/password/.test(url)) {

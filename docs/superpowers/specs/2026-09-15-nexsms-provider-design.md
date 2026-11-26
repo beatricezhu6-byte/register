@@ -86,7 +86,7 @@
   "nexSmsService": "dr"
 }
 ```
-（账户 cxqc168@gmail.com；`config:save` 为合并写入，旧 HeroSMS 字段不受影响。）
+（账户 your-account@gmail.com；`config:save` 为合并写入，旧 HeroSMS 字段不受影响。）
 
 ## 错误处理
 

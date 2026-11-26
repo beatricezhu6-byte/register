@@ -7,7 +7,7 @@
 
 项目已有 HeroSMS / NexSMS 双接码服务商（工厂模式切换）。本次新增 Grizzly SMS（https://grizzlysms.com/cn/docs），并预置后续继续新增其他接码平台的扩展能力。
 
-- 账户：cxqc168@gmail.com
+- 账户：your-account@gmail.com
 - API KEY：b3767a6cc64ce787916c51edd3272212
 - 余额（实测）：$3.00
 - 默认激活服务商：HeroSMS（用户指定；三家随时可在「接码配置」页切换）

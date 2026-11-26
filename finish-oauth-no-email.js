@@ -1,6 +1,6 @@
 /**
  * 为 +447443756960 完成 OAuth 授权。
- * 用手机号 + 密码登录，用 thayerjacqueline0210@outlook.com 完成邮箱绑定，
+ * 用手机号 + 密码登录，用 your-account@outlook.com 完成邮箱绑定，
  * 然后到 consent 页点授权，拿 code 换 token。
  */
 const path = require('path');
@@ -31,7 +31,7 @@ const ACCOUNT = {
   smsProvider: 'herosms',
 };
 const SMS_ACTIVATION_ID = 854451613;
-const TARGET_EMAIL = 'thayerjacqueline0210@outlook.com';
+const TARGET_EMAIL = 'your-account@outlook.com';
 
 // ===== 代理 =====
 const proxy = config.proxyHost ? {
@@ -158,7 +158,7 @@ async function main() {
     outlookUseProxy: config.outlookUseProxy,
   });
 
-  // 直接指定使用 thayerjacqueline0210@outlook.com
+  // 直接指定使用 your-account@outlook.com
   console.log(`[*] 指定邮箱: ${TARGET_EMAIL}`);
   mailProvider.useExistingAddressSession({ address: TARGET_EMAIL });
 

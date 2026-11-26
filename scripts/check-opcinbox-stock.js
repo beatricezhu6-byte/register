@@ -5,7 +5,7 @@ const axios = require('axios');
 const { HttpsProxyAgent } = require('https-proxy-agent');
 const cfg = require('../config.json');
 
-const TARGET = process.argv[2] || 'stevenw173@opcinbox.com';
+const TARGET = process.argv[2] || 'your-account@opcinbox.com';
 
 const withRetry = async (fn, times = 5) => {
     for (let i = 1; i <= times; i++) {

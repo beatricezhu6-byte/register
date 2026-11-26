@@ -7,7 +7,7 @@
  *       完全不需要商家 API。
  *
  * 环境自检（2026-10-28 实测，AdsPower usa 环境）：
- *   ip 134.195.101.195 / tz America/Phoenix / lang en-US / webdriver false
+ *   ip 198.51.100.10 / tz America/Phoenix / lang en-US / webdriver false
  */
 const fs = require('fs');
 const path = require('path');

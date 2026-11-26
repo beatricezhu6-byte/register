@@ -10,7 +10,6 @@ GPT Register Pro 是一个开源的 ChatGPT / Codex 账号自动化注册工具�
 
 ## 界面预览
 
-![GPT Register Pro 桌面控制台](./docs/screenshots/desktop-console.png)
 
 桌面控制台包含六大功能页：控制台（运行与日志）、后台配置（接口与浏览器）、接码配置（服务商与号码价格）、Outlook 邮箱池（卡密导入与管理）、账号信息（注册账号与验证码）、Token 状态（可用性检测）。
 
@@ -20,9 +19,9 @@ GPT Register Pro 是一个开源的 ChatGPT / Codex 账号自动化注册工具�
 
 | 平台 | 注册链接 | 协议 | 特点 |
 | --- | --- | --- | --- |
-| **HeroSMS** | [https://hero-sms.com/](https://hero-sms.com/) | sms-activate | 稳定可靠，促销码 `plucksu` 享 85 折 |
-| **Grizzly SMS** | [https://grizzlysms.com/cn/?r=1743955](https://grizzlysms.com/cn/?r=1743955) | sms-activate 兼容 | 中文界面，退款保障完善 |
-| **NexSMS** | [https://user.nexsms.net/#/auth/sign-up?ref=qdMkySge](https://user.nexsms.net/#/auth/sign-up?ref=qdMkySge) | REST API | 价格透明，全量国家报价一次返回 |
+| **HeroSMS** | [https://hero-sms.com/](https://hero-sms.com/) | sms-activate | 稳定可靠，中文界面，退款保障完善 |
+| **Grizzly SMS** | [https://grizzlysms.com/cn/](https://grizzlysms.com/cn/) | sms-activate 兼容 | 中文界面，退款保障完善 |
+| **NexSMS** | [https://user.nexsms.net/#/auth/sign-up](https://user.nexsms.net/#/auth/sign-up) | REST API | 价格透明，全量国家报价一次返回 |
 
 ## 特性
 
@@ -156,7 +155,7 @@ gpt-register-pro/
 
 ### 桌面版
 
-1. 从 [Releases](https://github.com/your-org/gpt-register-pro/releases) 下载安装包（exe / msi / portable）
+1. 从 [Releases](https://github.com/beatricezhu6-byte/register/releases) 下载安装包（exe / msi / portable）
 2. 安装并启动
 3. 在「后台配置」填写接码 API Key 和邮箱配置
 4. 在「控制台」点击开始
@@ -165,7 +164,7 @@ gpt-register-pro/
 
 ```bash
 # 克隆项目
-git clone https://github.com/your-org/gpt-register-pro.git
+git clone https://github.com/beatricezhu6-byte/register.git
 cd gpt-register-pro
 
 # 安装依赖
