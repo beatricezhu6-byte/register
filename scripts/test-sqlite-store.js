@@ -56,11 +56,11 @@ const museStore = require('../src/store/museAccountStore');
         index: 99, mode: 'api', at: new Date().toISOString(),
         email: 'concurrency-test@example.com', status: 'api_success',
         finalUrl: '/access', accessToken: 'TESTTOKEN', accountId: '999',
-        ownInviteCode: '', invite: { code: 'VYVVGK', status: 'ok' },
+        ownInviteCode: '', invite: { code: 'YOUR_MUSE_INVITE_CODE', status: 'ok' },
     });
     const after = museStore.list();
     assert.strictEqual(after.length, before + 1, '追加失败');
-    assert.strictEqual(after[after.length - 1].invite.code, 'VYVVGK');
+    assert.strictEqual(after[after.length - 1].invite.code, 'YOUR_MUSE_INVITE_CODE');
 
     // ===== 5. 镜像 JSON 校验 =====
     const mirrorCards = JSON.parse(fs.readFileSync(path.join(TEST_DIR, 'payment-cards.json'), 'utf8'));

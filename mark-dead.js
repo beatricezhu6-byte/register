@@ -1,6 +1,6 @@
 const fs = require('fs');
 const regs = JSON.parse(fs.readFileSync('accounts.json','utf8'));
-const dead = ['+639050668187','+639559509484','+639559513120'];
+const dead = ['+63XXXXXXXXX','+63XXXXXXXXX','+63XXXXXXXXX'];
 for (const phone of dead) {
   const acc = regs.find(r => r.phone === phone);
   if (acc) {

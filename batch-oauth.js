@@ -1,6 +1,6 @@
 /**
  * 批量为三个出错账号完成 OAuth：
- * +639050668187, +639559509484, +639559513120
+ * +63XXXXXXXXX, +63XXXXXXXXX, +63XXXXXXXXX
  * 从 Outlook 池分配新邮箱，用手机号+密码登录，绑定邮箱，授权拿 token。
  */
 const fs = require('fs');
@@ -17,9 +17,9 @@ if (process.platform === 'win32') {
 const SLEEP = (ms) => new Promise(r => setTimeout(r, ms));
 
 const TARGET_ACCOUNTS = [
-  { phone: '+639050668187', password: '5ZU1bC4yC5ReIoFnA1!', name: 'Tina Young', birthDate: '1988-02-07', phoneCountryCode: 'PH', phoneCountryDialCode: '63', phoneCountryName: '菲律宾', heroSmsCountry: 4 },
-  { phone: '+639559509484', password: 'm6mA9NeP!ZNNG4RYA1!', name: 'Andoain Burris', birthDate: '1988-06-01', phoneCountryCode: 'PH', phoneCountryDialCode: '63', phoneCountryName: '菲律宾', heroSmsCountry: 4 },
-  { phone: '+639559513120', password: '#2hCAz3E8C$xCWoGA1!', name: 'Techno Krukovska', birthDate: '1997-02-21', phoneCountryCode: 'PH', phoneCountryDialCode: '63', phoneCountryName: '菲律宾', heroSmsCountry: 4 },
+  { phone: '+63XXXXXXXXX', password: 'REPLACE_ME', name: 'REPLACE_ME', birthDate: 'REPLACE_ME', phoneCountryCode: 'PH', phoneCountryDialCode: '63', phoneCountryName: '菲律宾', heroSmsCountry: 4 },
+  { phone: '+63XXXXXXXXX', password: 'REPLACE_ME', name: 'REPLACE_ME', birthDate: 'REPLACE_ME', phoneCountryCode: 'PH', phoneCountryDialCode: '63', phoneCountryName: '菲律宾', heroSmsCountry: 4 },
+  { phone: '+63XXXXXXXXX', password: 'REPLACE_ME', name: 'REPLACE_ME', birthDate: 'REPLACE_ME', phoneCountryCode: 'PH', phoneCountryDialCode: '63', phoneCountryName: '菲律宾', heroSmsCountry: 4 },
 ];
 
 const proxy = config.proxyHost ? {

@@ -88,11 +88,11 @@ app.whenReady().then(async () => {
     window.__visualQaSetData(${JSON.stringify({
       config: {
         smsProvider: 'grizzly',
-        heroSmsApiKey: 'cb699ec0216A305785Af93b105dfdeed',
+        heroSmsApiKey: 'YOUR_HERO_SMS_API_KEY',
         heroSmsService: 'dr',
-        nexSmsApiKey: 'PXFCFQUvGkJlJGkS',
+        nexSmsApiKey: 'YOUR_NEX_SMS_API_KEY',
         nexSmsService: 'dr',
-        grizzlySmsApiKey: 'b3767a6cc64ce787916c51edd3272212',
+        grizzlySmsApiKey: 'YOUR_GRIZZLY_SMS_API_KEY',
         grizzlySmsService: 'dr',
         targetTokenCount: 1,
       },
@@ -125,11 +125,11 @@ app.whenReady().then(async () => {
     window.__visualQaSetData(${JSON.stringify({
       config: {
         smsProvider: 'herosms',
-        heroSmsApiKey: 'cb699ec0216A305785Af93b105dfdeed',
+        heroSmsApiKey: 'YOUR_HERO_SMS_API_KEY',
         heroSmsService: 'dr',
-        nexSmsApiKey: 'PXFCFQUvGkJlJGkS',
+        nexSmsApiKey: 'YOUR_NEX_SMS_API_KEY',
         nexSmsService: 'dr',
-        grizzlySmsApiKey: 'b3767a6cc64ce787916c51edd3272212',
+        grizzlySmsApiKey: 'YOUR_GRIZZLY_SMS_API_KEY',
         grizzlySmsService: 'dr',
         targetTokenCount: 1,
       },

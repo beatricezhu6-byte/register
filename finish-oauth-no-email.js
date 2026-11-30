@@ -1,5 +1,5 @@
 /**
- * 为 +447443756960 完成 OAuth 授权。
+ * 为 +44XXXXXXXXXX 完成 OAuth 授权。
  * 用手机号 + 密码登录，用 your-account@outlook.com 完成邮箱绑定，
  * 然后到 consent 页点授权，拿 code 换 token。
  */
@@ -19,10 +19,10 @@ const SLEEP = (ms) => new Promise(r => setTimeout(r, ms));
 
 // ===== 账号信息 =====
 const ACCOUNT = {
-  phone: '+447443756960',
-  password: 'dQ7QsNDwpXvsnCFhA1!',
-  name: 'Eno Texas',
-  birthDate: '1989-06-14',
+  phone: '+44XXXXXXXXXX',
+  password: 'REPLACE_ME',
+  name: 'REPLACE_ME',
+  birthDate: 'REPLACE_ME',
   phoneCountryCode: 'GB',
   phoneCountryDialCode: '44',
   phoneCountryName: '英国',

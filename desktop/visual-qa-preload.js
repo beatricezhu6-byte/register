@@ -1,19 +1,19 @@
 const { contextBridge } = require('electron');
 
 let summary = {
-  projectRoot: 'D:/Codex/projects/gpt_register-workcopy',
-  configPath: 'D:/Codex/projects/gpt_register-workcopy/config.json',
+  projectRoot: 'YOUR_PROJECT_ROOT',
+  configPath: 'YOUR_CONFIG_PATH',
   config: {
     smsProvider: 'herosms',
-    heroSmsApiKey: 'cb699ec0216A305785Af93b105dfdeed',
+    heroSmsApiKey: 'YOUR_HERO_SMS_API_KEY',
     heroSmsService: 'dr',
-    nexSmsApiKey: 'PXFCFQUvGkJlJGkS',
+    nexSmsApiKey: 'YOUR_NEX_SMS_API_KEY',
     nexSmsService: 'dr',
-    grizzlySmsApiKey: 'b3767a6cc64ce787916c51edd3272212',
+    grizzlySmsApiKey: 'YOUR_GRIZZLY_SMS_API_KEY',
     grizzlySmsService: 'dr',
     targetTokenCount: 1,
-    museInviteCode: 'VYVVGK',
-    museInviteCodes: ['VYVVGK', 'H8MB3S'],
+    museInviteCode: 'YOUR_MUSE_INVITE_CODE',
+    museInviteCodes: ['YOUR_MUSE_INVITE_CODE_1', 'YOUR_MUSE_INVITE_CODE_2'],
   },
   issues: [],
   counts: { accounts: 3, usernames: 2, tokens: 1 },
