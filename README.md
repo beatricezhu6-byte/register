@@ -6,7 +6,10 @@
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D18-green.svg)](https://nodejs.org/)
 [![Electron](https://img.shields.io/badge/Electron-42.x-9feaf9.svg)](https://www.electronjs.org/)
 
-GPT Register Pro 是一个开源的 ChatGPT / Codex 账号自动化注册工具。它通过本地浏览器自动化，串联接码平台手机号验证、临时邮箱接收验证码、OpenAI OAuth 授权换取 Codex Session Token 全流程，支持桌面图形界面和命令行两种运行方式。
+GPT Register Pro 是一个开源的 ChatGPT / Codex 账号自动化注册工具。
+
+> **English:** A browser-automation QA harness for account-registration flows — it exercises the full pipeline end to end: SMS verification, temporary-mail code retrieval, and OpenAI OAuth (PKCE) token exchange, through an Electron desktop console and a CLI. Built for testing and learning how registration flows behave under automation; users must follow each platform's terms of service and use it only with accounts and phone numbers they own or are authorized to test.
+它通过本地浏览器自动化，串联接码平台手机号验证、临时邮箱接收验证码、OpenAI OAuth 授权换取 Codex Session Token 全流程，支持桌面图形界面和命令行两种运行方式。
 
 ## 界面预览
 
