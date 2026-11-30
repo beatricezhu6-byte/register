@@ -1,0 +1,77 @@
+# 依赖
+node_modules/
+
+# 运行时产物：token / 账号 / 日志 / 浏览器 profile
+tokens/
+accounts.json
+muse-accounts.json
+username.json
+shibai.json
+token-status.json
+desktop-stats-baseline.json
+gpt-register.db
+gpt-register.db-wal
+gpt-register.db-shm
+logs/
+browser-profile/
+browser-profile-*/
+
+# 本地配置：config.json 由用户从 config.example.json 复制生成，填入真实密钥后勿提交
+config.json
+config.json
+config.local.json
+config.server.json
+
+# Outlook 邮箱池（含真实凭据）
+outlook-accounts.json
+
+# 银行卡池（含真实卡号，绝不入库）
+payment-cards.json
+
+# 打包种子配置（含真实密钥，随 exe 分发但绝不入库）
+config.seed.json
+
+# 编辑器 / 系统
+.DS_Store
+Thumbs.db
+*.log
+
+# 本地扫描工具产物
+.mimosa/
+
+# 构建输出
+desktop-release/
+
+# Cloudflare Wrangler
+.wrangler/
+
+# 调试
+debug-screenshots/
+
+# 截图（可能含邮箱地址等敏感信息）
+screenshots/
+
+# 用户临时文件
+d1all.txt
+d1q.txt
+deploy.txt
+diag-out.txt
+mail_token.txt
+
+# 运行时日志（控制台 Tee 输出）
+_run_*.txt
+_run_*.log
+
+# 邮箱/卡池镜像（含凭据，只留本地）
+outlook-accounts.json
+imap-accounts.json
+domain-accounts.json
+payment-cards.json
+
+# 运行时产物（探针/诊断/参考包源码）
+muse-dom-*.json
+muse-net-*.json
+muse-src-report.json
+muse-src/
+access-probe-*.png
+_manual_confirm_log.txt
